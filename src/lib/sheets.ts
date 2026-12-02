@@ -1,0 +1,128 @@
+/**
+ * Тонкий клиент Google Sheets API v4. Запросы идут из браузера напрямую в Google
+ * с OAuth-токеном пользователя — своего сервера нет.
+ */
+import { config, SHEETS } from './config'
+import type { Cell, Row } from './budget'
+
+const BASE = 'https://sheets.googleapis.com/v4/spreadsheets'
+
+export class AuthError extends Error {}
+
+type TokenGetter = () => string | null
+let getToken: TokenGetter = () => null
+let onUnauthorized: () => void = () => {}
+
+export function setAuthHandlers(token: TokenGetter, unauthorized: () => void) {
+  getToken = token
+  onUnauthorized = unauthorized
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getToken()
+  if (!token) throw new AuthError('Нужно войти')
+  const res = await fetch(`${BASE}/${config.spreadsheetId}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...init.headers },
+  })
+  if (res.status === 401) {
+    onUnauthorized()
+    throw new AuthError('Сессия истекла, войдите снова')
+  }
+  if (!res.ok) {
+    let msg = `Ошибка ${res.status}`
+    try {
+      msg = ((await res.json()) as { error?: { message?: string } }).error?.message ?? msg
+    } catch { /* пусто */ }
+    if (res.status === 403) msg = `Нет доступа к таблице или не включён Google Sheets API. ${msg}`
+    if (res.status === 404) msg = `Таблица не найдена — проверьте VITE_SPREADSHEET_ID. ${msg}`
+    throw new Error(msg)
+  }
+  return res.json() as Promise<T>
+}
+
+const q = (sheet: string) => `'${sheet.replace(/'/g, "''")}'`
+const enc = encodeURIComponent
+
+export interface RawData {
+  accounts: Row[]
+  categories: Row[]
+  expenses: Row[]
+  incomes: Row[]
+}
+
+/** Все четыре листа одним запросом. Числа и даты — «как есть» (серийные числа). */
+export async function fetchAll(): Promise<RawData> {
+  const ranges = [
+    `${q(SHEETS.accounts)}!A2:L`,
+    `${q(SHEETS.categories)}!A2:G`,
+    `${q(SHEETS.expenses)}!A2:J`,
+    `${q(SHEETS.incomes)}!A2:I`,
+  ]
+  const params = ranges.map((r) => `ranges=${enc(r)}`).join('&')
+  const data = await request<{ valueRanges: { values?: Row[] }[] }>(
+    `/values:batchGet?${params}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`,
+  )
+  const [accounts, categories, expenses, incomes] = data.valueRanges.map((v) => v.values ?? [])
+  return { accounts, categories, expenses, incomes }
+}
+
+/** Добавить строки в конец листа (Google сам вставит новые строки) */
+export async function appendRows(sheet: string, rows: Row[]): Promise<number[]> {
+  if (!rows.length) return []
+  const res = await request<{ updates?: { updatedRange?: string } }>(
+    `/values/${enc(`${q(sheet)}!A1`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+    { method: 'POST', body: JSON.stringify({ values: rows }) },
+  )
+  // «'Расходы'!A5023:J5024» → [5023, 5024] — нужно для кнопки «Отменить»
+  const m = /!A(\d+):[A-Z]+(\d+)$/.exec(res.updates?.updatedRange ?? '')
+  if (!m) return []
+  const out: number[] = []
+  for (let r = +m[1]; r <= +m[2]; r++) out.push(r)
+  return out
+}
+
+/** Перезаписать одну строку целиком (колонка A с формулой ID тоже передаётся) */
+export async function updateRow(sheet: string, rowNumber: number, row: Row) {
+  const lastCol = String.fromCharCode(64 + row.length)
+  await request(
+    `/values/${enc(`${q(sheet)}!A${rowNumber}:${lastCol}${rowNumber}`)}?valueInputOption=USER_ENTERED`,
+    { method: 'PUT', body: JSON.stringify({ values: [row] }) },
+  )
+}
+
+export async function writeCells(cells: { sheet: string; cell: string; value: Cell }[]) {
+  if (!cells.length) return
+  const data = cells.map((c) => ({ range: `${q(c.sheet)}!${c.cell}`, values: [[c.value]] }))
+  await request('/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data }) })
+}
+
+/** Прочитать одну строку — для проверки перед удалением/изменением */
+export async function readRow(sheet: string, rowNumber: number, lastCol: string): Promise<Row> {
+  const data = await request<{ values?: Row[] }>(
+    `/values/${enc(`${q(sheet)}!A${rowNumber}:${lastCol}${rowNumber}`)}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`,
+  )
+  return data.values?.[0] ?? []
+}
+
+let sheetIds: Record<string, number> | null = null
+async function getSheetId(title: string): Promise<number> {
+  if (!sheetIds) {
+    const meta = await request<{ sheets: { properties: { sheetId: number; title: string } }[] }>(
+      `?fields=${enc('sheets.properties(sheetId,title)')}`,
+    )
+    sheetIds = Object.fromEntries(meta.sheets.map((s) => [s.properties.title, s.properties.sheetId]))
+  }
+  const id = sheetIds[title]
+  if (id === undefined) throw new Error(`Лист «${title}» не найден`)
+  return id
+}
+
+/** Удалить строки (номера 1-based). Удаляем снизу вверх, чтобы номера не съезжали. */
+export async function deleteRows(sheet: string, rowNumbers: number[]) {
+  const sheetId = await getSheetId(sheet)
+  const requests = [...rowNumbers]
+    .sort((a, b) => b - a)
+    .map((r) => ({ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: r - 1, endIndex: r } } }))
+  await request(':batchUpdate', { method: 'POST', body: JSON.stringify({ requests }) })
+}

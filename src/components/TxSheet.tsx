@@ -1,0 +1,106 @@
+import { useState } from 'react'
+import { Pencil, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
+import type { HistoryItem } from '@/lib/budget'
+import { formatDay } from '@/lib/dates'
+import { useBudget, useBudgetMutations } from '@/hooks/useBudget'
+import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Amount } from '@/components/common'
+import { TxForm } from '@/components/TxForm'
+
+/** Карточка операции: просмотр, изменение, удаление */
+export function TxSheet({ item, onClose }: { item: HistoryItem | null; onClose: () => void }) {
+  const { budget } = useBudget()
+  const { updateTx, removeItem } = useBudgetMutations()
+  const [editing, setEditing] = useState(false)
+  const [confirm, setConfirm] = useState(false)
+
+  if (!item || !budget) return null
+  const isTransfer = item.type === 'transfer'
+  const title = isTransfer ? 'Перевод' : item.tx.kind === 'income' ? 'Доход' : 'Расход'
+
+  const rows: [string, React.ReactNode][] = isTransfer
+    ? [
+        ['Сумма', <Amount value={item.amount} currency={item.currency} />],
+        ['Откуда', item.from], ['Куда', item.to],
+        ['Дата', formatDay(item.date)], ['Примечание', item.note || '—'],
+      ]
+    : [
+        ['Сумма', <Amount value={item.tx.amount} currency={item.tx.currency} />],
+        ['Категория', item.tx.category], ['Счёт', item.tx.account],
+        ['Дата', formatDay(item.tx.date)], ['Примечание', item.tx.note || '—'],
+        ['Кто добавил', item.tx.author || '—'],
+      ]
+
+  const doDelete = () => removeItem.mutate(item, {
+    onSuccess: () => { toast('Запись удалена'); onClose() },
+    onError: (e) => toast.error(e.message),
+  })
+
+  return (
+    <>
+      <Sheet open={!!item} onOpenChange={(o) => !o && onClose()}>
+        <SheetContent className="overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle>{editing ? `Изменить: ${title.toLowerCase()}` : title}</SheetTitle>
+            <SheetDescription className="sr-only">Подробности операции</SheetDescription>
+          </SheetHeader>
+          <div className="px-5">
+            {editing && item.type === 'tx' ? (
+              <TxForm
+                kind={item.tx.kind}
+                budget={budget}
+                initial={item.tx}
+                submitLabel="Сохранить"
+                pending={updateTx.isPending}
+                onSubmit={(next) => updateTx.mutate({ original: item.tx, next }, {
+                  onSuccess: () => { toast.success('Сохранено'); onClose() },
+                  onError: (e) => toast.error(e.message),
+                })}
+              />
+            ) : (
+              <div className="space-y-4">
+                <dl className="bg-card divide-y rounded-xl border">
+                  {rows.map(([k, v]) => (
+                    <div key={k} className="flex justify-between gap-4 px-4 py-3 text-sm">
+                      <dt className="text-muted-foreground">{k}</dt>
+                      <dd className="text-right font-medium">{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div className="flex gap-2">
+                  {!isTransfer && (
+                    <Button variant="outline" className="flex-1" onClick={() => setEditing(true)}>
+                      <Pencil /> Изменить
+                    </Button>
+                  )}
+                  <Button variant="outline" className="text-destructive flex-1" onClick={() => setConfirm(true)} disabled={removeItem.isPending}>
+                    <Trash2 /> Удалить
+                  </Button>
+                </div>
+                {isTransfer && <p className="text-muted-foreground text-xs">Перевод — это две строки в таблице. Чтобы изменить, удалите его и создайте заново.</p>}
+              </div>
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <AlertDialog open={confirm} onOpenChange={setConfirm}>
+        <AlertDialogContent>
+          <AlertDialogTitle>Удалить запись?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {isTransfer ? 'Обе строки перевода будут удалены из таблицы.' : 'Строка будет удалена из таблицы.'} Это нельзя отменить.
+          </AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogAction onClick={doDelete}>Удалить</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}
