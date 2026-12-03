@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useIsMutating } from '@tanstack/react-query'
 import { Plus, Star, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Account } from '@/lib/budget'
@@ -8,7 +7,7 @@ import { accountIcon } from '@/lib/categoryMeta'
 import { DEFAULT_CURRENCY } from '@/lib/config'
 import { parseAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { plural, useBudget, useBudgetMutations } from '@/hooks/useBudget'
+import { plural, useBudget, useBudgetMutations, useStructureBusy } from '@/hooks/useBudget'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -26,25 +25,16 @@ export function AccountsPanel() {
   const m = useBudgetMutations()
   const [adding, setAdding] = useState(false)
   const [toDelete, setToDelete] = useState<Account | null>(null)
-  const busy = useIsMutating() > 0
+  const busy = useStructureBusy()
   const accounts = budget?.accounts ?? []
   const sorted = [...accounts].sort((a, b) => Number(b.enabled) - Number(a.enabled))
-  const fail = (e: Error) => toast.error(e.message)
 
   const makeMain = (a: Account) => {
-    if (a.main) return
-    m.setAccountFlags.mutate(mainChanges(accounts, a), {
-      onSuccess: () => toast.success(`Основной счёт: ${a.name}`),
-      onError: fail,
-    })
+    if (!a.main) m.setAccountFlags.mutate(mainChanges(accounts, a))
   }
 
   const toggle = (a: Account) => {
-    if (a.main && a.enabled) return
-    m.setAccountFlags.mutate([{ row: a.row, name: a.name, enabled: !a.enabled }], {
-      onSuccess: () => toast.success(`${a.name}: ${a.enabled ? 'выключен' : 'включён'}`),
-      onError: fail,
-    })
+    if (!(a.main && a.enabled)) m.setAccountFlags.mutate([{ row: a.row, name: a.name, enabled: !a.enabled }])
   }
 
   return (
@@ -59,7 +49,6 @@ export function AccountsPanel() {
               <button
                 type="button"
                 onClick={() => makeMain(a)}
-                disabled={busy}
                 aria-pressed={a.main}
                 aria-label={a.main ? `${a.name}: основной счёт` : `Сделать ${a.name} основным`}
                 className={cn('grid size-9 shrink-0 place-items-center rounded-full transition-colors disabled:opacity-50', a.main ? 'text-amber-500' : 'text-muted-foreground hover:text-foreground')}
@@ -75,7 +64,7 @@ export function AccountsPanel() {
               </div>
               <Switch
                 checked={a.enabled}
-                disabled={busy || lockOff}
+                disabled={lockOff}
                 onChange={() => toggle(a)}
                 label={a.enabled ? `Выключить ${a.name}` : `Включить ${a.name}`}
                 title={lockOff ? 'Основной счёт нельзя выключить' : undefined}
@@ -102,22 +91,29 @@ function DeleteDialog({ account, onClose }: { account: Account | null; onClose: 
   const { budget } = useBudget()
   const m = useBudgetMutations()
   const n = account && budget ? opsCount(budget, account.name) : 0
-  const fail = (e: Error) => toast.error(e.message)
+  const [removing, setRemoving] = useState(false)
+  const finish = (ok: string | null, err?: Error) => {
+    setRemoving(false)
+    onClose()
+    if (err) toast.error(err.message)
+    else if (ok) toast.success(ok)
+  }
 
   const disable = () => {
-    if (!account) return
-    m.setAccountFlags.mutate([{ row: account.row, name: account.name, enabled: false }], {
-      onSuccess: () => toast.success(`${account.name}: выключен`),
-      onError: fail,
-    })
+    if (account) m.setAccountFlags.mutate([{ row: account.row, name: account.name, enabled: false }])
   }
-  const remove = () => {
+  const remove = (e: React.MouseEvent) => {
+    e.preventDefault()
     if (!account) return
-    m.deleteAccount.mutate(account, { onSuccess: () => toast.success(`Счёт ${account.name} удалён`), onError: fail })
+    setRemoving(true)
+    m.deleteAccount.mutate(account, {
+      onSuccess: () => finish(`Счёт ${account.name} удалён`),
+      onError: (x) => finish(null, x),
+    })
   }
 
   return (
-    <AlertDialog open={!!account} onOpenChange={(v) => { if (!v) onClose() }}>
+    <AlertDialog open={!!account} onOpenChange={(v) => { if (!v && !removing) onClose() }}>
       <AlertDialogContent>
         {account && n > 0 && (
           <>
@@ -143,8 +139,8 @@ function DeleteDialog({ account, onClose }: { account: Account | null; onClose: 
             <AlertDialogTitle>Удалить счёт «{account.name}»?</AlertDialogTitle>
             <AlertDialogDescription>Операций по нему нет. Строка счёта будет удалена из таблицы.</AlertDialogDescription>
             <AlertDialogFooter>
-              <AlertDialogCancel>Отмена</AlertDialogCancel>
-              <AlertDialogAction onClick={remove}>Удалить</AlertDialogAction>
+              <AlertDialogCancel disabled={removing}>Отмена</AlertDialogCancel>
+              <AlertDialogAction onClick={remove} loading={removing}>{removing ? 'Удаляю…' : 'Удалить'}</AlertDialogAction>
             </AlertDialogFooter>
           </>
         )}
@@ -202,7 +198,7 @@ function AddAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
       {error && <p className="text-destructive text-sm">{error}</p>}
       <div className="flex gap-2">
         <Button type="button" variant="outline" className="flex-1" onClick={onDone}>Отмена</Button>
-        <Button type="submit" className="flex-1" disabled={m.addAccount.isPending}>{m.addAccount.isPending ? 'Сохраняю…' : 'Добавить'}</Button>
+        <Button type="submit" className="flex-1" loading={m.addAccount.isPending}>{m.addAccount.isPending ? 'Сохраняю…' : 'Добавить'}</Button>
       </div>
     </form>
   )

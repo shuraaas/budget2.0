@@ -36,10 +36,11 @@ export function TxSheet({ item, onClose }: { item: HistoryItem | null; onClose: 
         ['Кто добавил', item.tx.author || '—'],
       ]
 
-  const doDelete = () => removeItem.mutate(item, {
-    onSuccess: () => { toast('Запись удалена'); onClose() },
-    onError: (e) => toast.error(e.message),
-  })
+  const doDelete = () => {
+    removeItem.mutate(item)
+    toast('Запись удалена')
+    onClose()
+  }
 
   return (
     <>
@@ -56,11 +57,11 @@ export function TxSheet({ item, onClose }: { item: HistoryItem | null; onClose: 
                 budget={budget}
                 initial={item.tx}
                 submitLabel="Сохранить"
-                pending={updateTx.isPending}
-                onSubmit={(next) => updateTx.mutate({ original: item.tx, next }, {
-                  onSuccess: () => { toast.success('Сохранено'); onClose() },
-                  onError: (e) => toast.error(e.message),
-                })}
+                onSubmit={(next) => {
+                  updateTx.mutate({ original: item.tx, next })
+                  toast.success('Сохранено')
+                  onClose()
+                }}
               />
             ) : (
               <div className="space-y-4">
@@ -78,7 +79,7 @@ export function TxSheet({ item, onClose }: { item: HistoryItem | null; onClose: 
                       <Pencil /> Изменить
                     </Button>
                   )}
-                  <Button variant="outline" className="text-destructive flex-1" onClick={() => setConfirm(true)} disabled={removeItem.isPending}>
+                  <Button variant="outline" className="text-destructive flex-1" onClick={() => setConfirm(true)}>
                     <Trash2 /> Удалить
                   </Button>
                 </div>

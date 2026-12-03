@@ -1,6 +1,6 @@
 import * as React from 'react'
 import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog'
-import { buttonVariants } from '@/components/ui/button'
+import { buttonVariants, withSpinner } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 const AlertDialog = AlertDialogPrimitive.Root
@@ -29,8 +29,19 @@ function AlertDialogDescription({ className, ...props }: React.ComponentProps<ty
 function AlertDialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return <div className={cn('flex gap-2 [&>*]:flex-1', className)} {...props} />
 }
-function AlertDialogAction({ className, ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Action>) {
-  return <AlertDialogPrimitive.Action className={cn(buttonVariants({ variant: 'destructive' }), className)} {...props} />
+function AlertDialogAction({
+  className, loading = false, disabled, children, ...props
+}: React.ComponentProps<typeof AlertDialogPrimitive.Action> & { loading?: boolean }) {
+  return (
+    <AlertDialogPrimitive.Action
+      className={cn(buttonVariants({ variant: 'destructive' }), className)}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      {...props}
+    >
+      {withSpinner(children, loading)}
+    </AlertDialogPrimitive.Action>
+  )
 }
 function AlertDialogCancel({ className, ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Cancel>) {
   return <AlertDialogPrimitive.Cancel className={cn(buttonVariants({ variant: 'outline' }), className)} {...props} />

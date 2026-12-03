@@ -15,7 +15,7 @@ export function SpreadsheetScreen() {
       <p className="text-muted-foreground mb-4 max-w-xs text-sm">
         Укажите таблицу бюджета на Google Диске. Приложение получит доступ только к ней, остальные файлы ему не видны.
       </p>
-      <Button size="lg" className="rounded-full" disabled={choosing} onClick={() => void choose()}>
+      <Button size="lg" className="rounded-full" loading={choosing} onClick={() => void choose()}>
         {choosing ? 'Открываю…' : 'Выбрать таблицу'}
       </Button>
       {error && <p className="text-destructive mt-2 max-w-xs text-sm">{error}</p>}

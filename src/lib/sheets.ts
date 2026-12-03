@@ -126,6 +126,13 @@ export async function readRow(sheet: string, rowNumber: number, lastCol: string)
   return data.values?.[0] ?? []
 }
 
+export async function readColumn(sheet: string, col: string): Promise<Cell[]> {
+  const data = await request<{ values?: Row[] }>(
+    `/values/${enc(`${q(sheet)}!${col}:${col}`)}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`,
+  )
+  return (data.values ?? []).map((r) => r[0] ?? '')
+}
+
 let sheetIds: Record<string, number> | null = null
 async function getSheetId(title: string): Promise<number> {
   if (!sheetIds) {

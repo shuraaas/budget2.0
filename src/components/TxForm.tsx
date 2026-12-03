@@ -34,12 +34,11 @@ interface Props {
   budget: BudgetData
   initial?: Partial<{ date: number; account: string; category: string; amount: number; note: string }>
   submitLabel: string
-  pending: boolean
   onSubmit: (v: TxFormValue) => void
 }
 
 /** Форма расхода/дохода — для добавления и для редактирования */
-export function TxForm({ kind, budget, initial, submitLabel, pending, onSubmit }: Props) {
+export function TxForm({ kind, budget, initial, submitLabel, onSubmit }: Props) {
   const accounts = budget.accounts.filter((a) => a.enabled || a.name === initial?.account)
   const mainAccount = accounts.find((a) => a.main) ?? accounts[0]
   const categories = useMemo(() => {
@@ -178,7 +177,7 @@ export function TxForm({ kind, budget, initial, submitLabel, pending, onSubmit }
       )}
 
       <SubmitBar>
-        <Button type="submit" size="lg" className="w-full" disabled={pending}>{pending ? 'Сохраняю…' : submitLabel}</Button>
+        <Button type="submit" size="lg" className="w-full" >{submitLabel}</Button>
       </SubmitBar>
     </form>
   )

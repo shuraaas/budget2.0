@@ -1,29 +1,32 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
+import { toast } from 'sonner'
 import { authorName, useAuth } from '@/lib/auth'
 import { useSpreadsheet } from '@/lib/spreadsheet'
 import {
   type Account, type BudgetData, type Category, type HistoryItem, type NewTx, type Row, type Tx,
   buildHistory, computeBalances, expenseRow, findTextDates, incomeRow, parseAccounts,
-  parseCategories, parseExpenses, parseIncomes, rowsForNewTx, rowsForTransfer, sameTx,
+  parseCategories, parseExpenses, parseIncomes, rowsForNewTx, rowsForTransfer,
 } from '@/lib/budget'
 import { FEE_CATEGORY, SHEETS } from '@/lib/config'
 import { nowSerial } from '@/lib/dates'
-import { appendRows, deleteRows, fetchAll, readRow, updateRow, writeCells } from '@/lib/sheets'
+import { locateNamedRow, locateTxRows, sheetOf } from '@/lib/locate'
+import { applyCategoryChange, applyFlags, insertTxs, nextRow, removeTxs, replaceTx, rowsToTxs } from '@/lib/optimistic'
+import { appendRows, deleteRows, fetchAll, updateRow, writeCells } from '@/lib/sheets'
 import { type FlagChange, type NewAccount, balanceFormula, newAccountRow, nextAccountId, opsCount, validateNewAccount } from '@/lib/accounts'
 import { type CategoryChange, type NewCategory, categoryCells, categoryOpsCount, newCategoryRow, nextCategoryId, validateCategoryKinds, validateNewCategory } from '@/lib/categories'
 
 const KEY = ['budget']
 
-export interface Added { fee: number; stamp: number; parts: { sheet: string; rows: number[] }[] }
-
 export function useBudget() {
   const { token } = useAuth()
   const { sheet } = useSpreadsheet()
+  const qc = useQueryClient()
   const query = useQuery({
     queryKey: [...KEY, sheet?.id],
     enabled: !!token && !!sheet,
     staleTime: 30_000,
+    refetchOnWindowFocus: () => qc.isMutating() === 0,
     queryFn: async () => {
       const raw = await fetchAll()
       const data: BudgetData = {
@@ -43,28 +46,6 @@ export function useBudget() {
   return { ...query, budget: query.data?.data, textDates: query.data?.textDates ?? [], ...derived }
 }
 
-const sheetOf = (t: Tx) => (t.kind === 'expense' ? SHEETS.expenses : SHEETS.incomes)
-const lastColOf = (t: Tx) => (t.kind === 'expense' ? 'J' : 'I')
-const parseOne = (t: Tx, row: Row) => {
-  const pad: Row[] = Array(t.row - 2).fill([])
-  const list = t.kind === 'expense' ? parseExpenses([...pad, row]) : parseIncomes([...pad, row])
-  return list[0]
-}
-
-/** Убедиться, что строка в таблице всё ещё та, что мы видим (никто не сдвинул её с телефона/бота) */
-async function assertUnchanged(t: Tx) {
-  const fresh = parseOne(t, await readRow(sheetOf(t), t.row, lastColOf(t)))
-  if (!sameTx(t, fresh)) throw new Error('Таблица изменилась с момента загрузки. Обновите данные и попробуйте снова.')
-}
-
-async function assertNamedRow(sheet: string, row: number, col: string, name: string) {
-  const fresh = await readRow(sheet, row, col)
-  const idx = col.charCodeAt(0) - 65
-  if (String(fresh[idx] ?? '').trim() !== name) throw new Error('Таблица изменилась с момента загрузки. Обновите данные и попробуйте снова.')
-}
-const assertAccountRow = (row: number, name: string) => assertNamedRow(SHEETS.accounts, row, 'D', name)
-const assertCategoryRow = (row: number, name: string) => assertNamedRow(SHEETS.categories, row, 'E', name)
-
 export function plural(n: number) {
   const m10 = n % 10
   const m100 = n % 100
@@ -73,85 +54,131 @@ export function plural(n: number) {
   return 'операций'
 }
 
+interface Cached { data: BudgetData; textDates: ReturnType<typeof findTextDates> }
+interface NewRows { fee: number; expenses: Row[]; incomes: Row[] }
+interface Prepared extends NewRows { txs: Tx[] }
+export interface Added { fee: number; txs: Tx[] }
+interface TxEdit { original: Tx; next: { date: number; account: Account; category: string; amount: number; note: string } }
+
+const WRITES = { id: 'sheet-writes' }
+const STRUCTURE = ['budget-structure']
+
+const txsOf = (item: HistoryItem): Tx[] => (item.type === 'tx' ? [item.tx] : item.rows)
+
+async function deleteTxs(txs: Tx[]) {
+  for (const sheet of [SHEETS.expenses, SHEETS.incomes]) {
+    const part = txs.filter((t) => sheetOf(t) === sheet)
+    if (part.length) await deleteRows(sheet, await locateTxRows(part))
+  }
+}
+
+async function freshOps(): Promise<BudgetData> {
+  const raw = await fetchAll()
+  return { accounts: [], categories: [], expenses: parseExpenses(raw.expenses), incomes: parseIncomes(raw.incomes) }
+}
+
 export function useBudgetMutations() {
   const qc = useQueryClient()
   const { email } = useAuth()
   const author = authorName(email)
-  const done = () => qc.invalidateQueries({ queryKey: KEY })
 
-  const addTx = useMutation({
-    mutationFn: async (t: NewTx): Promise<Added> => {
-      const stamp = nowSerial()
-      const { expenses, incomes, fee } = rowsForNewTx(t, author, stamp)
-      const e = await appendRows(SHEETS.expenses, expenses)
-      const i = await appendRows(SHEETS.incomes, incomes)
-      return { fee, stamp, parts: [{ sheet: SHEETS.expenses, rows: e }, { sheet: SHEETS.incomes, rows: i }] }
+  const refresh = () => qc.invalidateQueries({ queryKey: KEY })
+  const current = () => qc.getQueriesData<Cached>({ queryKey: KEY }).find(([, v]) => v)?.[1]?.data
+  const patch = async (fn: (d: BudgetData) => BudgetData) => {
+    await qc.cancelQueries({ queryKey: KEY })
+    qc.setQueriesData<Cached>({ queryKey: KEY }, (old) => (old ? { ...old, data: fn(old.data) } : old))
+  }
+  const instant = {
+    scope: WRITES,
+    onError: (e: Error) => { toast.error(e.message); void refresh() },
+    onSettled: () => { if (qc.isMutating() <= 1) void refresh() },
+  }
+  const structural = { scope: WRITES, mutationKey: STRUCTURE, onSettled: refresh }
+
+  const appendTx = useMutation({
+    ...instant,
+    mutationFn: async (p: Prepared) => {
+      await appendRows(SHEETS.expenses, p.expenses)
+      await appendRows(SHEETS.incomes, p.incomes)
     },
-    onSettled: done,
+    onMutate: (p: Prepared) => patch((d) => insertTxs(d, p.txs)),
   })
 
-  const addTransfer = useMutation({
-    mutationFn: async (p: { from: Account; to: Account; amount: number; date: number; note: string }): Promise<Added> => {
-      const stamp = nowSerial()
-      const rows = await appendRows(SHEETS.expenses, rowsForTransfer(p.from, p.to, p.amount, p.date, p.note, author, stamp))
-      return { fee: 0, stamp, parts: [{ sheet: SHEETS.expenses, rows }] }
-    },
-    onSettled: done,
-  })
+  const submit = (rows: NewRows): Added => {
+    const d = current()
+    const txs = [
+      ...rowsToTxs('expense', rows.expenses, d ? nextRow(d, 'expense') : 2),
+      ...rowsToTxs('income', rows.incomes, d ? nextRow(d, 'income') : 2),
+    ]
+    appendTx.mutate({ ...rows, txs })
+    return { fee: rows.fee, txs }
+  }
 
-  const addFee = useMutation({
-    mutationFn: async (p: { account: Account; amount: number; date: number; note: string }): Promise<Added> => {
-      const stamp = nowSerial()
-      const rows = await appendRows(SHEETS.expenses, [expenseRow({
+  const addTx = (t: NewTx) => submit(rowsForNewTx(t, author, nowSerial()))
+  const addTransfer = (p: { from: Account; to: Account; amount: number; date: number; note: string }) =>
+    submit({ expenses: rowsForTransfer(p.from, p.to, p.amount, p.date, p.note, author, nowSerial()), incomes: [], fee: 0 })
+  const addFee = (p: { account: Account; amount: number; date: number; note: string }) =>
+    submit({
+      expenses: [expenseRow({
         date: p.date, account: p.account.name, category: FEE_CATEGORY, amount: p.amount,
         note: p.note || 'комиссия', currency: p.account.currency,
-      }, author, stamp)])
-      return { fee: 0, stamp, parts: [{ sheet: SHEETS.expenses, rows }] }
-    },
-    onSettled: done,
-  })
+      }, author, nowSerial())],
+      incomes: [],
+      fee: 0,
+    })
 
   /** «Отменить» сразу после добавления — аналог команды «удали» у бота */
   const undoAdd = useMutation({
-    mutationFn: async (a: Added) => {
-      for (const part of a.parts) {
-        if (!part.rows.length) continue
-        const addedCol = part.sheet === SHEETS.expenses ? 8 : 7
-        const lastCol = part.sheet === SHEETS.expenses ? 'J' : 'I'
-        for (const r of part.rows) {
-          const row = await readRow(part.sheet, r, lastCol)
-          if (Math.abs(Number(row[addedCol]) - a.stamp) > 1e-6) {
-            throw new Error('Строки уже сдвинулись — удалите запись вручную в истории')
-          }
-        }
-        await deleteRows(part.sheet, part.rows)
-      }
-    },
-    onSettled: done,
+    ...instant,
+    mutationFn: (a: Added) => deleteTxs(a.txs),
+    onMutate: (a: Added) => patch((d) => removeTxs(d, a.txs)),
   })
 
   const updateTx = useMutation({
-    mutationFn: async (p: { original: Tx; next: { date: number; account: Account; category: string; amount: number; note: string } }) => {
-      const t = p.original
-      await assertUnchanged(t)
-      const base = { date: p.next.date, account: p.next.account.name, category: p.next.category, amount: p.next.amount, note: p.next.note, currency: p.next.account.currency }
+    ...instant,
+    mutationFn: async ({ original: t, next }: TxEdit) => {
+      const [row] = await locateTxRows([t])
+      const base = { date: next.date, account: next.account.name, category: next.category, amount: next.amount, note: next.note, currency: next.account.currency }
       // Автора и время добавления сохраняем исходными
-      const row = t.kind === 'expense' ? expenseRow(base, t.author, t.addedAt) : incomeRow(base, t.author, t.addedAt)
-      await updateRow(sheetOf(t), t.row, row)
+      await updateRow(sheetOf(t), row, t.kind === 'expense' ? expenseRow(base, t.author, t.addedAt) : incomeRow(base, t.author, t.addedAt))
     },
-    onSettled: done,
+    onMutate: ({ original, next }: TxEdit) => patch((d) => replaceTx(d, original, {
+      ...original, date: next.date, account: next.account.name, category: next.category,
+      amount: next.amount, note: next.note, currency: next.account.currency,
+    })),
   })
 
   const removeItem = useMutation({
-    mutationFn: async (item: HistoryItem) => {
-      const txs = item.type === 'tx' ? [item.tx] : item.rows
-      for (const t of txs) await assertUnchanged(t)
-      await deleteRows(sheetOf(txs[0]), txs.map((t) => t.row))
+    ...instant,
+    mutationFn: (item: HistoryItem) => deleteTxs(txsOf(item)),
+    onMutate: (item: HistoryItem) => patch((d) => removeTxs(d, txsOf(item))),
+  })
+
+  const setAccountFlags = useMutation({
+    ...instant,
+    mutationFn: async (changes: FlagChange[]) => {
+      const cells: { sheet: string; cell: string; value: number }[] = []
+      for (const c of changes) {
+        const row = await locateNamedRow(SHEETS.accounts, 'D', c.row, c.name)
+        if (c.enabled !== undefined) cells.push({ sheet: SHEETS.accounts, cell: `B${row}`, value: c.enabled ? 1 : 0 })
+        if (c.main !== undefined) cells.push({ sheet: SHEETS.accounts, cell: `C${row}`, value: c.main ? 1 : 0 })
+      }
+      await writeCells(cells)
     },
-    onSettled: done,
+    onMutate: (changes: FlagChange[]) => patch((d) => applyFlags(d, changes)),
+  })
+
+  const updateCategory = useMutation({
+    ...instant,
+    mutationFn: async (c: CategoryChange) => {
+      const row = await locateNamedRow(SHEETS.categories, 'E', c.row, c.name)
+      await writeCells(categoryCells({ ...c, row }).map((x) => ({ sheet: SHEETS.categories, ...x })))
+    },
+    onMutate: (c: CategoryChange) => patch((d) => applyCategoryChange(d, c)),
   })
 
   const addAccount = useMutation({
+    ...structural,
     mutationFn: async (a: NewAccount) => {
       const accounts = parseAccounts((await fetchAll()).accounts)
       const err = validateNewAccount(accounts, a.name)
@@ -159,58 +186,34 @@ export function useBudgetMutations() {
       const [row] = await appendRows(SHEETS.accounts, [newAccountRow(a, nextAccountId(accounts))])
       if (row) await writeCells([{ sheet: SHEETS.accounts, cell: `G${row}`, value: balanceFormula(row) }])
     },
-    onSettled: done,
-  })
-
-  const setAccountFlags = useMutation({
-    mutationFn: async (changes: FlagChange[]) => {
-      for (const c of changes) await assertAccountRow(c.row, c.name)
-      await writeCells(changes.flatMap((c) => [
-        ...(c.enabled === undefined ? [] : [{ sheet: SHEETS.accounts, cell: `B${c.row}`, value: c.enabled ? 1 : 0 }]),
-        ...(c.main === undefined ? [] : [{ sheet: SHEETS.accounts, cell: `C${c.row}`, value: c.main ? 1 : 0 }]),
-      ]))
-    },
-    onSettled: done,
   })
 
   const deleteAccount = useMutation({
+    ...structural,
     mutationFn: async (a: Account) => {
-      const raw = await fetchAll()
-      const n = opsCount({ accounts: [], categories: [], expenses: parseExpenses(raw.expenses), incomes: parseIncomes(raw.incomes) }, a.name)
+      const n = opsCount(await freshOps(), a.name)
       if (n > 0) throw new Error(`По счёту ${n} ${plural(n)}, удалить нельзя`)
-      await assertAccountRow(a.row, a.name)
-      await deleteRows(SHEETS.accounts, [a.row])
+      await deleteRows(SHEETS.accounts, [await locateNamedRow(SHEETS.accounts, 'D', a.row, a.name)])
     },
-    onSettled: done,
   })
 
   const addCategory = useMutation({
+    ...structural,
     mutationFn: async (c: NewCategory) => {
       const categories = parseCategories((await fetchAll()).categories)
       const err = validateNewCategory(categories, c.name) ?? validateCategoryKinds(c.forExpense, c.forIncome)
       if (err) throw new Error(err)
       await appendRows(SHEETS.categories, [newCategoryRow(c, nextCategoryId(categories))])
     },
-    onSettled: done,
-  })
-
-  const updateCategory = useMutation({
-    mutationFn: async (c: CategoryChange) => {
-      await assertCategoryRow(c.row, c.name)
-      await writeCells(categoryCells(c).map((x) => ({ sheet: SHEETS.categories, ...x })))
-    },
-    onSettled: done,
   })
 
   const deleteCategory = useMutation({
+    ...structural,
     mutationFn: async (c: Category) => {
-      const raw = await fetchAll()
-      const n = categoryOpsCount({ accounts: [], categories: [], expenses: parseExpenses(raw.expenses), incomes: parseIncomes(raw.incomes) }, c.name)
+      const n = categoryOpsCount(await freshOps(), c.name)
       if (n > 0) throw new Error(`В категории ${n} ${plural(n)}, удалить нельзя`)
-      await assertCategoryRow(c.row, c.name)
-      await deleteRows(SHEETS.categories, [c.row])
+      await deleteRows(SHEETS.categories, [await locateNamedRow(SHEETS.categories, 'E', c.row, c.name)])
     },
-    onSettled: done,
   })
 
   return {
@@ -218,3 +221,6 @@ export function useBudgetMutations() {
     addAccount, setAccountFlags, deleteAccount, addCategory, updateCategory, deleteCategory,
   }
 }
+
+export const useStructureBusy = () => useIsMutating({ mutationKey: STRUCTURE }) > 0
+export const useSyncing = () => useIsMutating() > 0

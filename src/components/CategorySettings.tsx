@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { useIsMutating } from '@tanstack/react-query'
 import { ChevronDown, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Category } from '@/lib/budget'
@@ -7,7 +6,7 @@ import { type CategoryChange, categoryOpsCount, validateCategoryKinds, validateN
 import { DEFAULT_CURRENCY } from '@/lib/config'
 import { money, parseAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { plural, useBudget, useBudgetMutations } from '@/hooks/useBudget'
+import { plural, useBudget, useBudgetMutations, useStructureBusy } from '@/hooks/useBudget'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -54,15 +53,10 @@ export function CategoriesPanel() {
   const [openRow, setOpenRow] = useState<number | null>(null)
   const [adding, setAdding] = useState(false)
   const [toDelete, setToDelete] = useState<Category | null>(null)
-  const busy = useIsMutating() > 0
+  const busy = useStructureBusy()
   const categories = budget?.categories ?? []
 
-  const toggle = (c: Category) => {
-    m.updateCategory.mutate({ row: c.row, name: c.name, enabled: !c.enabled }, {
-      onSuccess: () => toast.success(`${c.name}: ${c.enabled ? 'выключена' : 'включена'}`),
-      onError: (e) => toast.error(e.message),
-    })
-  }
+  const toggle = (c: Category) => m.updateCategory.mutate({ row: c.row, name: c.name, enabled: !c.enabled })
 
   return (
     <div className="space-y-4">
@@ -91,7 +85,6 @@ export function CategoriesPanel() {
                 </button>
                 <Switch
                   checked={c.enabled}
-                  disabled={busy}
                   onChange={() => toggle(c)}
                   label={c.enabled ? `Выключить ${c.name}` : `Включить ${c.name}`}
                 />
@@ -142,7 +135,7 @@ function CategoryFields({ id, value, onChange }: { id: string; value: Fields; on
       <div className="space-y-2">
         <Label htmlFor={`${id}-syn`}>Синонимы</Label>
         <Input id={`${id}-syn`} value={value.synonyms} onChange={(e) => set({ synonyms: e.target.value })} placeholder="через запятую, для бота" />
-        <p className="text-muted-foreground text-xs">Первый синоним подставляется в примечание, если его не заполнить.</p>
+        <p className="text-muted-foreground text-xs">По этим словам бот узнаёт категорию.</p>
       </div>
     </>
   )
@@ -150,7 +143,7 @@ function CategoryFields({ id, value, onChange }: { id: string; value: Fields; on
 
 function CategoryEditor({ category: c, onClose, onDelete }: { category: Category; onClose: () => void; onDelete: () => void }) {
   const m = useBudgetMutations()
-  const busy = useIsMutating() > 0
+  const busy = useStructureBusy()
   const [fields, setFields] = useState<Fields>({
     forExpense: c.forExpense,
     forIncome: c.forIncome,
@@ -171,10 +164,9 @@ function CategoryEditor({ category: c, onClose, onDelete }: { category: Category
     if (!sameList(parsed.synonyms, c.synonyms)) change.synonyms = parsed.synonyms
     setError('')
     if (Object.keys(change).length === 2) return onClose()
-    m.updateCategory.mutate(change, {
-      onSuccess: () => { toast.success(`Категория ${c.name} сохранена`); onClose() },
-      onError: (x) => setError(x.message),
-    })
+    m.updateCategory.mutate(change)
+    toast.success(`Категория ${c.name} сохранена`)
+    onClose()
   }
 
   return (
@@ -186,7 +178,7 @@ function CategoryEditor({ category: c, onClose, onDelete }: { category: Category
           <Trash2 />
         </Button>
         <Button type="button" variant="outline" className="flex-1" onClick={onClose}>Отмена</Button>
-        <Button type="submit" className="flex-1" disabled={busy}>{m.updateCategory.isPending ? 'Сохраняю…' : 'Сохранить'}</Button>
+        <Button type="submit" className="flex-1">Сохранить</Button>
       </div>
     </form>
   )
@@ -223,7 +215,7 @@ function AddCategoryForm({ categories, onDone }: { categories: Category[]; onDon
       {error && <p className="text-destructive text-sm">{error}</p>}
       <div className="flex gap-2">
         <Button type="button" variant="outline" className="flex-1" onClick={onDone}>Отмена</Button>
-        <Button type="submit" className="flex-1" disabled={m.addCategory.isPending}>{m.addCategory.isPending ? 'Сохраняю…' : 'Добавить'}</Button>
+        <Button type="submit" className="flex-1" loading={m.addCategory.isPending}>{m.addCategory.isPending ? 'Сохраняю…' : 'Добавить'}</Button>
       </div>
     </form>
   )
@@ -233,25 +225,29 @@ function DeleteCategoryDialog({ category, onClose, onDeleted }: { category: Cate
   const { budget } = useBudget()
   const m = useBudgetMutations()
   const n = category && budget ? categoryOpsCount(budget, category.name) : 0
-  const fail = (e: Error) => toast.error(e.message)
+  const [removing, setRemoving] = useState(false)
+  const finish = (ok: string | null, err?: Error) => {
+    setRemoving(false)
+    onClose()
+    if (err) toast.error(err.message)
+    else if (ok) toast.success(ok)
+  }
 
   const disable = () => {
-    if (!category) return
-    m.updateCategory.mutate({ row: category.row, name: category.name, enabled: false }, {
-      onSuccess: () => toast.success(`${category.name}: выключена`),
-      onError: fail,
-    })
+    if (category) m.updateCategory.mutate({ row: category.row, name: category.name, enabled: false })
   }
-  const remove = () => {
+  const remove = (e: React.MouseEvent) => {
+    e.preventDefault()
     if (!category) return
+    setRemoving(true)
     m.deleteCategory.mutate(category, {
-      onSuccess: () => { toast.success(`Категория ${category.name} удалена`); onDeleted() },
-      onError: fail,
+      onSuccess: () => { onDeleted(); finish(`Категория ${category.name} удалена`) },
+      onError: (x) => finish(null, x),
     })
   }
 
   return (
-    <AlertDialog open={!!category} onOpenChange={(v) => { if (!v) onClose() }}>
+    <AlertDialog open={!!category} onOpenChange={(v) => { if (!v && !removing) onClose() }}>
       <AlertDialogContent>
         {category && n > 0 && (
           <>
@@ -275,8 +271,8 @@ function DeleteCategoryDialog({ category, onClose, onDeleted }: { category: Cate
             <AlertDialogTitle>Удалить категорию «{category.name}»?</AlertDialogTitle>
             <AlertDialogDescription>Операций в ней нет. Строка категории будет удалена из таблицы.</AlertDialogDescription>
             <AlertDialogFooter>
-              <AlertDialogCancel>Отмена</AlertDialogCancel>
-              <AlertDialogAction onClick={remove}>Удалить</AlertDialogAction>
+              <AlertDialogCancel disabled={removing}>Отмена</AlertDialogCancel>
+              <AlertDialogAction onClick={remove} loading={removing}>{removing ? 'Удаляю…' : 'Удалить'}</AlertDialogAction>
             </AlertDialogFooter>
           </>
         )}

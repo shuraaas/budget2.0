@@ -26,14 +26,13 @@ export function AddSheet({ open, onOpenChange }: { open: boolean; onOpenChange: 
       description: added.fee > 0 ? `+ комиссия ${money(added.fee)}` : undefined,
       action: {
         label: 'Отменить',
-        onClick: () => m.undoAdd.mutate(added, {
-          onSuccess: () => toast('Запись удалена'),
-          onError: (e) => toast.error(e.message),
-        }),
+        onClick: () => {
+          m.undoAdd.mutate(added)
+          toast('Запись удалена')
+        },
       },
     })
   }
-  const fail = (e: Error) => toast.error(e.message)
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -56,25 +55,15 @@ export function AddSheet({ open, onOpenChange }: { open: boolean; onOpenChange: 
                   kind={k}
                   budget={budget}
                   submitLabel={k === 'expense' ? 'Добавить расход' : 'Добавить доход'}
-                  pending={m.addTx.isPending}
-                  onSubmit={(v) => m.addTx.mutate({ kind: k, ...v }, {
-                    onSuccess: (a) => success(`${v.category}: ${money(Math.abs(v.amount), v.account.currency)}`, a),
-                    onError: fail,
-                  })}
+                  onSubmit={(v) => success(`${v.category}: ${money(Math.abs(v.amount), v.account.currency)}`, m.addTx({ kind: k, ...v }))}
                 />
               </TabsContent>
             ))}
             <TabsContent value="transfer">
-              <TransferForm pending={m.addTransfer.isPending} onSubmit={(p) => m.addTransfer.mutate(p, {
-                onSuccess: (a) => success(`Перевод ${money(p.amount, p.from.currency)}: ${p.from.name} → ${p.to.name}`, a),
-                onError: fail,
-              })} />
+              <TransferForm onSubmit={(p) => success(`Перевод ${money(p.amount, p.from.currency)}: ${p.from.name} → ${p.to.name}`, m.addTransfer(p))} />
             </TabsContent>
             <TabsContent value="fee">
-              <FeeForm pending={m.addFee.isPending} onSubmit={(p) => m.addFee.mutate(p, {
-                onSuccess: (a) => success(`Комиссия ${money(p.amount, p.account.currency)}`, a),
-                onError: fail,
-              })} />
+              <FeeForm onSubmit={(p) => success(`Комиссия ${money(p.amount, p.account.currency)}`, m.addFee(p))} />
             </TabsContent>
           </Tabs>
         )}
@@ -85,7 +74,7 @@ export function AddSheet({ open, onOpenChange }: { open: boolean; onOpenChange: 
 
 type Acc = NonNullable<ReturnType<typeof useBudget>['budget']>['accounts'][number]
 
-function TransferForm({ pending, onSubmit }: { pending: boolean; onSubmit: (p: { from: Acc; to: Acc; amount: number; date: number; note: string }) => void }) {
+function TransferForm({ onSubmit }: { onSubmit: (p: { from: Acc; to: Acc; amount: number; date: number; note: string }) => void }) {
   const { budget, balances } = useBudget()
   const accounts = budget?.accounts.filter((a) => a.enabled) ?? []
   const main = accounts.find((a) => a.main) ?? accounts[0]
@@ -120,7 +109,7 @@ function TransferForm({ pending, onSubmit }: { pending: boolean; onSubmit: (p: {
         <div className="space-y-2"><Label>Примечание</Label><Input placeholder="необязательно" value={note} onChange={(e) => setNote(e.target.value)} /></div>
       </div>
       {error && <p className="text-destructive text-sm">{error}</p>}
-      <SubmitBar><Button type="submit" size="lg" className="w-full" disabled={pending}>{pending ? 'Сохраняю…' : 'Перевести'}</Button></SubmitBar>
+      <SubmitBar><Button type="submit" size="lg" className="w-full" >Перевести</Button></SubmitBar>
     </form>
   )
 }
@@ -138,7 +127,7 @@ function AccountSelect({ accounts, balances, value, onChange }: { accounts: Acc[
   )
 }
 
-function FeeForm({ pending, onSubmit }: { pending: boolean; onSubmit: (p: { account: Acc; amount: number; date: number; note: string }) => void }) {
+function FeeForm({ onSubmit }: { onSubmit: (p: { account: Acc; amount: number; date: number; note: string }) => void }) {
   const { budget, history } = useBudget()
   const accounts = budget?.accounts.filter((a) => a.enabled) ?? []
   const main = accounts.find((a) => a.main) ?? accounts[0]
@@ -195,7 +184,7 @@ function FeeForm({ pending, onSubmit }: { pending: boolean; onSubmit: (p: { acco
         <div className="space-y-2"><Label>Дата</Label><DatePicker value={date} onChange={setDate} align="end" /></div>
       </div>
       {error && <p className="text-destructive text-sm">{error}</p>}
-      <SubmitBar><Button type="submit" size="lg" className="w-full" disabled={pending}>{pending ? 'Сохраняю…' : 'Списать комиссию'}</Button></SubmitBar>
+      <SubmitBar><Button type="submit" size="lg" className="w-full" >Списать комиссию</Button></SubmitBar>
     </form>
   )
 }

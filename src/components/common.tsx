@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowRightLeft, LogOut, RefreshCw } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { categoryMeta } from '@/lib/categoryMeta'
 import { cn } from '@/lib/utils'
-import { useBudget } from '@/hooks/useBudget'
+import { useBudget, useSyncing } from '@/hooks/useBudget'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/misc'
 import {
@@ -12,6 +12,7 @@ import {
 
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
   const { refetch, isFetching } = useBudget()
+  const syncing = useSyncing()
   const { signOut } = useAuth()
   const [confirm, setConfirm] = useState(false)
   return (
@@ -19,8 +20,8 @@ export function PageHeader({ title, children }: { title: string; children?: Reac
       <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       <div className="flex items-center gap-1">
         {children}
-        <Button variant="ghost" size="icon" aria-label="Обновить" onClick={() => refetch()} disabled={isFetching}>
-          <RefreshCw className={cn(isFetching && 'animate-spin')} />
+        <Button variant="ghost" size="icon" aria-label={syncing ? 'Сохраняю в таблицу' : 'Обновить'} onClick={() => refetch()} disabled={isFetching || syncing}>
+          <RefreshCw className={cn((isFetching || syncing) && 'animate-spin')} />
         </Button>
         <Button variant="ghost" size="icon" aria-label="Выйти" onClick={() => setConfirm(true)} className="text-muted-foreground">
           <LogOut />
