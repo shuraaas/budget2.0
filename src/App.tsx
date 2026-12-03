@@ -1,8 +1,10 @@
 import { lazy, Suspense, useState } from 'react'
 import { BarChart3, List, Plus, Wallet } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
+import { useSpreadsheet } from '@/lib/spreadsheet'
 import { cn } from '@/lib/utils'
 import { LoginScreen } from '@/components/LoginScreen'
+import { SpreadsheetScreen } from '@/components/SpreadsheetScreen'
 import { AccountsPage } from '@/components/AccountsPage'
 import { HistoryPage, type HistoryFilter } from '@/components/HistoryPage'
 import { AddSheet } from '@/components/AddSheet'
@@ -20,11 +22,13 @@ const TABS: { id: Tab; label: string; icon: typeof Wallet }[] = [
 
 export default function App() {
   const { token } = useAuth()
+  const { sheet } = useSpreadsheet()
   const [tab, setTab] = useState<Tab>('accounts')
   const [addOpen, setAddOpen] = useState(false)
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>({ kind: 'all', account: 'all', month: 'all', search: '' })
 
   if (!token) return <LoginScreen />
+  if (!sheet) return <SpreadsheetScreen />
 
   const openAccount = (name: string) => {
     setHistoryFilter((f) => ({ ...f, account: name }))

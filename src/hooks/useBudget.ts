@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { authorName, useAuth } from '@/lib/auth'
+import { useSpreadsheet } from '@/lib/spreadsheet'
 import {
   type Account, type BudgetData, type Category, type HistoryItem, type NewTx, type Row, type Tx,
   buildHistory, computeBalances, expenseRow, findTextDates, incomeRow, parseAccounts,
@@ -18,9 +19,10 @@ export interface Added { fee: number; stamp: number; parts: { sheet: string; row
 
 export function useBudget() {
   const { token } = useAuth()
+  const { sheet } = useSpreadsheet()
   const query = useQuery({
-    queryKey: KEY,
-    enabled: !!token,
+    queryKey: [...KEY, sheet?.id],
+    enabled: !!token && !!sheet,
     staleTime: 30_000,
     queryFn: async () => {
       const raw = await fetchAll()

@@ -1,11 +1,12 @@
 export const config = {
   clientId: (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) ?? '',
-  spreadsheetId: (import.meta.env.VITE_SPREADSHEET_ID as string | undefined) ?? '',
+  apiKey: (import.meta.env.VITE_GOOGLE_API_KEY as string | undefined) ?? '',
+  appId: (import.meta.env.VITE_GOOGLE_APP_ID as string | undefined) ?? '',
   author: (import.meta.env.VITE_AUTHOR as string | undefined) ?? '',
 }
 
 export const isConfigured = () =>
-  config.clientId.endsWith('.apps.googleusercontent.com') && config.spreadsheetId.length > 10
+  config.clientId.endsWith('.apps.googleusercontent.com') && config.apiKey.length > 10 && /^\d+$/.test(config.appId)
 
 /** Названия листов — как в шаблоне МОбса */
 export const SHEETS = {

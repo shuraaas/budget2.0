@@ -27,11 +27,16 @@ React + Vite + TypeScript + Tailwind CSS v4 + shadcn/ui + TanStack Query + Recha
 ## 1. Настройка Google Cloud (один раз)
 
 1. https://console.cloud.google.com → выберите проект (можно `calcium-petal-398717`).
-2. **APIs & Services → Library → Google Sheets API → Enable.**
+2. **APIs & Services → Library**: включите **Google Sheets API**, **Google Picker API** и **Google Drive API**.
 3. **OAuth consent screen** (Google Auth Platform): тип *External*, приложение «Бюджет»,
    в **Audience → Test users** добавьте свою почту. Статус оставьте *Testing* — войти сможете только вы.
 4. **Credentials → Create credentials → OAuth client ID → Web application.**
    Authorized JavaScript origins: `http://localhost:5173`. Скопируйте Client ID.
+
+5. **Data Access → Add or remove scopes**: `.../auth/drive.file`, `openid`, `.../auth/userinfo.email`.
+6. **Credentials → Create credentials → API key**: API restrictions — Google Picker API,
+   Application restrictions — Websites, `http://localhost:5173/*`. Скопируйте ключ.
+7. Номер проекта (Project number) — на главной странице консоли, карточка Project info.
 
 Если раньше создавали ключ для `http://localhost:8000` — просто добавьте в него ещё и `http://localhost:5173`.
 
@@ -39,12 +44,12 @@ React + Vite + TypeScript + Tailwind CSS v4 + shadcn/ui + TanStack Query + Recha
 
 ```bash
 npm install
-cp .env.example .env.local   # и впишите VITE_GOOGLE_CLIENT_ID
+cp .env.example .env.local   # и впишите Client ID, API key и номер проекта
 npm run dev                  # http://localhost:5173
 ```
 
 При первом входе Google предупредит, что приложение не проверено, — для личного приложения
-в режиме Testing это нормально: «Продолжить». Разрешите доступ к Google Таблицам.
+в режиме Testing это нормально: «Продолжить». Затем выберите таблицу бюджета в окне Google Диска.
 
 Другие команды: `npm run build` — сборка в `dist/`, `npm test` — тесты расчётов.
 
@@ -57,11 +62,12 @@ Cloudflare Pages (бесплатно): загрузите проект, укаж
 
 ## Важно
 
-- Приложение просит доступ на чтение и запись Google Таблиц. Записывает только в таблицу из `VITE_SPREADSHEET_ID`.
+- Приложение видит только таблицу, которую вы выбрали в нём (доступ `drive.file`). Сменить таблицу: шестерёнка → «Сменить».
+- Выбранная таблица запоминается в браузере. На другом устройстве её нужно выбрать один раз заново.
 - Токен Google живёт около часа, потом нужно нажать «Войти» ещё раз.
-- `.env.local` не публикуйте (Client ID не секрет, но ID таблицы лучше не светить).
+- Client ID, API key и номер проекта не секретные: API key ограничен адресами сайта и Picker API.
 - Если параллельно работает бот МОбс, он пишет в свою таблицу. Чтобы видеть одно и то же,
-  укажите в `VITE_SPREADSHEET_ID` ту же таблицу, что у бота.
+  выберите в приложении ту же таблицу, что у бота.
 
 ## Структура
 

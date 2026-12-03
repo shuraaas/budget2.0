@@ -4,10 +4,11 @@ import { config, isConfigured } from './config'
 import { setAuthHandlers } from './sheets'
 
 // Чтение и запись таблиц + почта для подписи «Кто добавил»
-const SCOPES = 'https://www.googleapis.com/auth/spreadsheets openid email'
+const FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
+const SCOPES = `${FILE_SCOPE} openid email`
 const STORAGE_KEY = 'budget.auth'
 
-interface Stored { token: string; exp: number; email?: string }
+interface Stored { token: string; exp: number; email?: string; scope?: string }
 
 interface AuthState {
   ready: boolean
@@ -25,7 +26,7 @@ function readStored(): Stored | null {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const s = JSON.parse(raw) as Stored
-    return Date.now() < s.exp ? s : null
+    return Date.now() < s.exp && s.scope === SCOPES ? s : null
   } catch {
     return null
   }
@@ -74,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isConfigured()) {
-      setError('Заполните VITE_GOOGLE_CLIENT_ID и VITE_SPREADSHEET_ID в .env.local (см. README)')
+      setError('Заполните VITE_GOOGLE_CLIENT_ID, VITE_GOOGLE_API_KEY и VITE_GOOGLE_APP_ID в .env.local (см. README)')
       setReady(true)
       return
     }
@@ -88,8 +89,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setError(`Вход не выполнен: ${resp.error}`)
               return
             }
-            if (!google.accounts.oauth2.hasGrantedAllScopes(resp, 'https://www.googleapis.com/auth/spreadsheets')) {
-              setError('Нужно разрешить доступ к Google Таблицам — без него приложение не работает')
+            if (!google.accounts.oauth2.hasGrantedAllScopes(resp, FILE_SCOPE)) {
+              setError('Нужно разрешить доступ к файлам, которые вы выберете в приложении: без него оно не работает')
               return
             }
             let mail: string | undefined
@@ -100,7 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               mail = ((await r.json()) as { email?: string }).email
             } catch { /* не критично */ }
             const exp = Date.now() + (Number(resp.expires_in) - 60) * 1000
-            writeStored({ token: resp.access_token, exp, email: mail })
+            writeStored({ token: resp.access_token, exp, email: mail, scope: SCOPES })
             setEmail(mail ?? null)
             setError(null)
             currentToken = resp.access_token

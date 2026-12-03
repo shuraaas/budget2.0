@@ -2,7 +2,7 @@
  * Тонкий клиент Google Sheets API v4. Запросы идут из браузера напрямую в Google
  * с OAuth-токеном пользователя — своего сервера нет.
  */
-import { config, SHEETS } from './config'
+import { SHEETS } from './config'
 import type { Cell, Row } from './budget'
 
 const BASE = 'https://sheets.googleapis.com/v4/spreadsheets'
@@ -13,15 +13,22 @@ type TokenGetter = () => string | null
 let getToken: TokenGetter = () => null
 let onUnauthorized: () => void = () => {}
 
+let spreadsheetId = ''
+
 export function setAuthHandlers(token: TokenGetter, unauthorized: () => void) {
   getToken = token
   onUnauthorized = unauthorized
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export function setSpreadsheetId(id: string) {
+  if (id !== spreadsheetId) sheetIds = null
+  spreadsheetId = id
+}
+
+async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
   const token = getToken()
   if (!token) throw new AuthError('Нужно войти')
-  const res = await fetch(`${BASE}/${config.spreadsheetId}${path}`, {
+  const res = await fetch(url, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...init.headers },
   })
@@ -34,11 +41,23 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     try {
       msg = ((await res.json()) as { error?: { message?: string } }).error?.message ?? msg
     } catch { /* пусто */ }
-    if (res.status === 403) msg = `Нет доступа к таблице или не включён Google Sheets API. ${msg}`
-    if (res.status === 404) msg = `Таблица не найдена — проверьте VITE_SPREADSHEET_ID. ${msg}`
+    if (res.status === 403 || res.status === 404) msg = `Нет доступа к таблице. Выберите её заново в настройках. ${msg}`
     throw new Error(msg)
   }
   return res.json() as Promise<T>
+}
+
+function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (!spreadsheetId) throw new Error('Таблица не выбрана')
+  return api<T>(`${BASE}/${spreadsheetId}${path}`, init)
+}
+
+export async function inspectSpreadsheet(id: string): Promise<{ title: string; missing: string[] }> {
+  const meta = await api<{ properties: { title: string }; sheets: { properties: { title: string } }[] }>(
+    `${BASE}/${id}?fields=${encodeURIComponent('properties.title,sheets.properties.title')}`,
+  )
+  const titles = new Set(meta.sheets.map((s) => s.properties.title))
+  return { title: meta.properties.title, missing: Object.values(SHEETS).filter((t) => !titles.has(t)) }
 }
 
 const q = (sheet: string) => `'${sheet.replace(/'/g, "''")}'`

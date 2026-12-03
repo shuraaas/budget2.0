@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider } from '@/lib/auth'
+import { SpreadsheetProvider } from '@/lib/spreadsheet'
 import { AuthError } from '@/lib/sheets'
 import { Toaster } from '@/components/ui/misc'
 import App from './App'
@@ -20,8 +21,10 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AuthProvider>
       <QueryClientProvider client={queryClient}>
-        <App />
-        <Toaster />
+        <SpreadsheetProvider>
+          <App />
+          <Toaster />
+        </SpreadsheetProvider>
       </QueryClientProvider>
     </AuthProvider>
   </StrictMode>,
