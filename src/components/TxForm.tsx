@@ -83,14 +83,12 @@ export function TxForm({ kind, budget, initial, submitLabel, pending, onSubmit }
     e.preventDefault()
     setTouched(true)
     if (!valid || !acc || !ymd || parsed === null) return
-    const cat = budget.categories.find((c) => c.name === category)
     onSubmit({
       date: ymdToSerial(ymd),
       account: acc,
       category,
       amount: refund ? -parsed : parsed,
-      // Как у бота: если примечание пустое, пишем первый синоним категории
-      note: note.trim() || (cat?.synonyms[0] ?? category.toLowerCase()),
+      note: note.trim(),
     })
   }
 

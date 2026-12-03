@@ -89,8 +89,10 @@ export async function fetchAll(): Promise<RawData> {
 /** Добавить строки в конец листа (Google сам вставит новые строки) */
 export async function appendRows(sheet: string, rows: Row[]): Promise<number[]> {
   if (!rows.length) return []
+  const used = await request<{ values?: Row[] }>(`/values/${enc(`${q(sheet)}!A:B`)}`)
+  const lastRow = Math.max(1, used.values?.length ?? 0)
   const res = await request<{ updates?: { updatedRange?: string } }>(
-    `/values/${enc(`${q(sheet)}!A1`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+    `/values/${enc(`${q(sheet)}!A${lastRow}`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
     { method: 'POST', body: JSON.stringify({ values: rows }) },
   )
   // «'Расходы'!A5023:J5024» → [5023, 5024] — нужно для кнопки «Отменить»
