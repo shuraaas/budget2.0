@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import type { Category } from '@/lib/budget'
 import { type CategoryChange, categoryOpsCount, validateCategoryKinds, validateNewCategory } from '@/lib/categories'
 import { DEFAULT_CURRENCY } from '@/lib/config'
-import { money, parseAmount } from '@/lib/format'
+import { money, parseAmount, sanitizeAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { plural, useBudget, useBudgetMutations, useStructureBusy } from '@/hooks/useBudget'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -129,7 +129,7 @@ function CategoryFields({ id, value, onChange }: { id: string; value: Fields; on
       {value.forExpense && (
         <div className="space-y-2">
           <Label htmlFor={`${id}-limit`}>Лимит в месяц, {DEFAULT_CURRENCY}</Label>
-          <Input id={`${id}-limit`} inputMode="decimal" value={value.limit} onChange={(e) => set({ limit: e.target.value })} placeholder="без лимита" />
+          <Input id={`${id}-limit`} inputMode="decimal" value={value.limit} onChange={(e) => set({ limit: sanitizeAmount(e.target.value) })} placeholder="без лимита" />
         </div>
       )}
       <div className="space-y-2">

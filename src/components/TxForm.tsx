@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { Account, BudgetData, TxKind } from '@/lib/budget'
 import { isoToYMD, todayYMD, ymdToIso, ymdToSerial, serialToYMD } from '@/lib/dates'
-import { parseAmount } from '@/lib/format'
+import { parseAmount, sanitizeAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -100,7 +100,7 @@ export function TxForm({ kind, budget, initial, submitLabel, onSubmit }: Props) 
             inputMode="decimal"
             placeholder="0"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => setAmount(sanitizeAmount(e.target.value))}
             aria-invalid={touched && (parsed === null || parsed <= 0)}
             className="h-14 text-3xl font-semibold tabular"
           />

@@ -10,6 +10,13 @@ export function money(v: number, currency = '₽', opts: { whole?: boolean; sign
   return `${sign}${abs} ${currency}`
 }
 
+export function sanitizeAmount(input: string): string {
+  const s = input.replace(/−/g, '-').replace(/[^\d.,-]/g, '')
+  const sep = s.match(/[.,]/)?.[0]
+  const [int, ...frac] = s.replace(/-/g, '').split(/[.,]/)
+  return (s.startsWith('-') ? '-' : '') + int + (sep ? sep + frac.join('') : '')
+}
+
 /** «1 000,50» / «1000.5» / «-200» → число; пусто или мусор → null */
 export function parseAmount(input: string): number | null {
   const s = input.replace(/[\s ]/g, '').replace(',', '.').replace('−', '-')

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import type { TxKind } from '@/lib/budget'
 import { isoToYMD, todayYMD, ymdToIso, ymdToSerial } from '@/lib/dates'
-import { money, parseAmount, round2 } from '@/lib/format'
+import { money, parseAmount, round2, sanitizeAmount } from '@/lib/format'
 import { type Added, useBudget, useBudgetMutations } from '@/hooks/useBudget'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -101,7 +101,7 @@ function TransferForm({ onSubmit }: { onSubmit: (p: { from: Acc; to: Acc; amount
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <Input autoFocus inputMode="decimal" placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-14 text-3xl font-semibold tabular" />
+      <Input autoFocus inputMode="decimal" placeholder="0" value={amount} onChange={(e) => setAmount(sanitizeAmount(e.target.value))} className="h-14 text-3xl font-semibold tabular" />
       <div className="space-y-2"><Label>Откуда</Label><AccountSelect accounts={accounts} balances={balances} value={from} onChange={setFrom} /></div>
       <div className="space-y-2"><Label>Куда</Label><AccountSelect accounts={accounts} balances={balances} value={to} onChange={setTo} /></div>
       <div className="grid grid-cols-2 gap-3">
@@ -163,13 +163,13 @@ function FeeForm({ onSubmit }: { onSubmit: (p: { account: Acc; amount: number; d
         <TabsList><TabsTrigger value="fixed">Сумма</TabsTrigger><TabsTrigger value="percent">Процент</TabsTrigger></TabsList>
       </Tabs>
       <div className="flex items-center gap-2">
-        <Input autoFocus inputMode="decimal" placeholder="0" value={value} onChange={(e) => setValue(e.target.value)} className="h-14 text-3xl font-semibold tabular" />
+        <Input autoFocus inputMode="decimal" placeholder="0" value={value} onChange={(e) => setValue(sanitizeAmount(e.target.value))} className="h-14 text-3xl font-semibold tabular" />
         <span className="text-muted-foreground text-2xl">{mode === 'percent' ? '%' : acc?.currency ?? '₽'}</span>
       </div>
       {mode === 'percent' && (
         <div className="space-y-2">
           <Label>От суммы{lastTx ? ` (последняя операция: ${lastTx.category})` : ''}</Label>
-          <Input inputMode="decimal" value={base} onChange={(e) => setBase(e.target.value)} />
+          <Input inputMode="decimal" value={base} onChange={(e) => setBase(sanitizeAmount(e.target.value))} />
           {fee !== null && fee > 0 && <p className="text-muted-foreground text-sm">Комиссия: {money(fee, acc?.currency)}</p>}
         </div>
       )}

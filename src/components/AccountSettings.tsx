@@ -6,7 +6,7 @@ import { mainChanges, opsCount, validateNewAccount } from '@/lib/accounts'
 import { accountIcon } from '@/lib/categoryMeta'
 import { isHidden } from '@/lib/hidden'
 import { DEFAULT_CURRENCY } from '@/lib/config'
-import { parseAmount } from '@/lib/format'
+import { parseAmount, sanitizeAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { plural, useBudget, useBudgetMutations, useStructureBusy } from '@/hooks/useBudget'
 import { useHiddenAccounts } from '@/hooks/useHiddenAccounts'
@@ -226,7 +226,7 @@ function AddAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
       <div className="grid grid-cols-[1fr_6rem] gap-3">
         <div className="space-y-2">
           <Label htmlFor="acc-start">Начальный остаток</Label>
-          <Input id="acc-start" inputMode="decimal" value={start} onChange={(e) => setStart(e.target.value)} placeholder="0" />
+          <Input id="acc-start" inputMode="decimal" value={start} onChange={(e) => setStart(sanitizeAmount(e.target.value))} placeholder="0" />
         </div>
         <div className="space-y-2">
           <Label>Валюта</Label>
