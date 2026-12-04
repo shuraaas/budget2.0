@@ -1,13 +1,15 @@
 import { useState } from 'react'
-import { Plus, Star, Trash2 } from 'lucide-react'
+import { ChevronDown, Eye, EyeOff, Plus, Star, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Account } from '@/lib/budget'
 import { mainChanges, opsCount, validateNewAccount } from '@/lib/accounts'
 import { accountIcon } from '@/lib/categoryMeta'
+import { isHidden } from '@/lib/hidden'
 import { DEFAULT_CURRENCY } from '@/lib/config'
 import { parseAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { plural, useBudget, useBudgetMutations, useStructureBusy } from '@/hooks/useBudget'
+import { useHiddenAccounts } from '@/hooks/useHiddenAccounts'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -26,20 +28,25 @@ export function AccountsPanel() {
   const [adding, setAdding] = useState(false)
   const [toDelete, setToDelete] = useState<Account | null>(null)
   const busy = useStructureBusy()
+  const { hidden, setHidden } = useHiddenAccounts()
+  const [showHidden, setShowHidden] = useState(false)
   const accounts = budget?.accounts ?? []
-  const sorted = [...accounts].sort((a, b) => Number(b.enabled) - Number(a.enabled))
+  const sorted = accounts.filter((a) => !isHidden(a, hidden)).sort((a, b) => Number(b.enabled) - Number(a.enabled))
+  const hiddenList = accounts.filter((a) => isHidden(a, hidden))
 
   const makeMain = (a: Account) => {
     if (!a.main) m.setAccountFlags.mutate(mainChanges(accounts, a))
   }
 
   const toggle = (a: Account) => {
-    if (!(a.main && a.enabled)) m.setAccountFlags.mutate([{ row: a.row, name: a.name, enabled: !a.enabled }])
+    if (a.main && a.enabled) return
+    if (!a.enabled) setHidden(a.name, false)
+    m.setAccountFlags.mutate([{ row: a.row, name: a.name, enabled: !a.enabled }])
   }
 
   return (
     <div className="space-y-4">
-      <p className="text-muted-foreground px-1 text-xs">Звезда отмечает основной счёт, переключатель включает и выключает счёт.</p>
+      <p className="text-muted-foreground px-1 text-xs">Звезда отмечает основной счёт, переключатель включает и выключает счёт. Выключенный счёт можно скрыть: он останется в таблице, но пропадёт из приложения.</p>
       <div className="overflow-hidden rounded-xl border">
         {sorted.map((a) => {
           const Icon = accountIcon(a.name)
@@ -69,6 +76,13 @@ export function AccountsPanel() {
                 label={a.enabled ? `Выключить ${a.name}` : `Включить ${a.name}`}
                 title={lockOff ? 'Основной счёт нельзя выключить' : undefined}
               />
+              {a.enabled
+                ? <span className="size-9 shrink-0" />
+                : (
+                    <Button variant="ghost" size="icon" aria-label={`Скрыть ${a.name}`} title="Скрыть" onClick={() => setHidden(a.name, true)} className="text-muted-foreground">
+                      <EyeOff />
+                    </Button>
+                  )}
               <Button variant="ghost" size="icon" disabled={busy} aria-label={`Удалить ${a.name}`} onClick={() => setToDelete(a)} className="text-muted-foreground hover:text-destructive">
                 <Trash2 />
               </Button>
@@ -77,6 +91,30 @@ export function AccountsPanel() {
         })}
       </div>
       <p className="text-muted-foreground px-1 text-xs">Основной счёт нельзя выключить: сначала назначьте основным другой.</p>
+
+      {hiddenList.length > 0 && (
+        <div>
+          <button type="button" onClick={() => setShowHidden((v) => !v)} className="text-muted-foreground flex items-center gap-1 px-1 py-1 text-sm">
+            <ChevronDown className={cn('size-4 transition-transform', !showHidden && '-rotate-90')} />
+            Скрытые ({hiddenList.length})
+          </button>
+          {showHidden && (
+            <div className="mt-2 overflow-hidden rounded-xl border">
+              {hiddenList.map((a) => (
+                <div key={a.row} className="bg-muted/40 text-muted-foreground flex items-center gap-2 border-b py-2 pr-2 pl-4 last:border-b-0">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium">{a.name}</div>
+                    <Amount value={balances?.get(a.name) ?? a.start} currency={a.currency} className="text-xs" />
+                  </div>
+                  <Button variant="ghost" size="sm" onClick={() => setHidden(a.name, false)}>
+                    <Eye />Показать
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {adding
         ? <AddAccountForm accounts={accounts} onDone={() => setAdding(false)} />
@@ -91,6 +129,7 @@ function DeleteDialog({ account, onClose }: { account: Account | null; onClose: 
   const { budget } = useBudget()
   const m = useBudgetMutations()
   const n = account && budget ? opsCount(budget, account.name) : 0
+  const { setHidden } = useHiddenAccounts()
   const [removing, setRemoving] = useState(false)
   const finish = (ok: string | null, err?: Error) => {
     setRemoving(false)
@@ -101,6 +140,9 @@ function DeleteDialog({ account, onClose }: { account: Account | null; onClose: 
 
   const disable = () => {
     if (account) m.setAccountFlags.mutate([{ row: account.row, name: account.name, enabled: false }])
+  }
+  const hide = () => {
+    if (account) setHidden(account.name, true)
   }
   const remove = (e: React.MouseEvent) => {
     e.preventDefault()
@@ -124,12 +166,15 @@ function DeleteDialog({ account, onClose }: { account: Account | null; onClose: 
                 ? 'Это основной счёт: чтобы убрать его из списка, назначьте основным другой и выключите этот.'
                 : account.enabled
                   ? 'Выключите счёт: он пропадёт из списков, а история и баланс сохранятся.'
-                  : 'Счёт уже выключен и в списках не показывается.'}
+                  : 'Счёт уже выключен. Его можно скрыть: в таблице он останется, а из приложения пропадёт.'}
             </AlertDialogDescription>
             <AlertDialogFooter>
-              <AlertDialogCancel>{account.enabled && !account.main ? 'Отмена' : 'Понятно'}</AlertDialogCancel>
+              <AlertDialogCancel>{account.main ? 'Понятно' : 'Отмена'}</AlertDialogCancel>
               {account.enabled && !account.main && (
                 <AlertDialogAction className={buttonVariants({ variant: 'default' })} onClick={disable}>Выключить</AlertDialogAction>
+              )}
+              {!account.enabled && (
+                <AlertDialogAction className={buttonVariants({ variant: 'default' })} onClick={hide}>Скрыть</AlertDialogAction>
               )}
             </AlertDialogFooter>
           </>

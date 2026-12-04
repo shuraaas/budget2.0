@@ -5,6 +5,8 @@ import { accountIcon } from '@/lib/categoryMeta'
 import { MONTHS_FULL, MONTHS_SHORT, todayYMD } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 import { useBudget } from '@/hooks/useBudget'
+import { useHiddenAccounts } from '@/hooks/useHiddenAccounts'
+import { isHidden } from '@/lib/hidden'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge, Progress } from '@/components/ui/misc'
 import { Amount, CategoryIcon, LoadState, PageHeader } from '@/components/common'
@@ -40,6 +42,7 @@ function MonthStat({ label, value, currency, sign, tone }: { label: string; valu
 
 export function AccountsPage({ onOpenAccount }: { onOpenAccount: (name: string) => void }) {
   const { budget, balances, textDates } = useBudget()
+  const { hidden } = useHiddenAccounts()
   const [showDisabled, setShowDisabled] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('accounts')
@@ -51,7 +54,7 @@ export function AccountsPage({ onOpenAccount }: { onOpenAccount: (name: string) 
     const t = todayYMD(now)
     const withBal = budget.accounts.map((a) => ({ ...a, balance: balances.get(a.name) ?? a.start }))
     const active = withBal.filter((a) => a.enabled).sort((a, b) => Number(b.main) - Number(a.main) || b.balance - a.balance)
-    const disabled = withBal.filter((a) => !a.enabled)
+    const disabled = withBal.filter((a) => !a.enabled && !isHidden(a, hidden))
     const totals = new Map<string, number>()
     active.forEach((a) => totals.set(a.currency, (totals.get(a.currency) ?? 0) + a.balance))
     const currencies = currenciesInData(budget)
@@ -64,7 +67,7 @@ export function AccountsPage({ onOpenAccount }: { onOpenAccount: (name: string) 
       active, disabled, totals, month, limits, unknown,
       monthName: MONTHS_FULL[t.m - 1], monthShort: MONTHS_SHORT[t.m - 1], monthPrep: MONTHS_PREP[t.m - 1],
     }
-  }, [budget, balances])
+  }, [budget, balances, hidden])
 
   return (
     <>

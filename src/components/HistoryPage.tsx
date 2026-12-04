@@ -4,6 +4,8 @@ import type { HistoryItem } from '@/lib/budget'
 import { formatDay, MONTHS_FULL, serialToYMD } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 import { useBudget } from '@/hooks/useBudget'
+import { useHiddenAccounts } from '@/hooks/useHiddenAccounts'
+import { isHidden } from '@/lib/hidden'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -22,6 +24,7 @@ const PAGE = 150
 
 export function HistoryPage({ filter, onFilterChange }: { filter: HistoryFilter; onFilterChange: (f: HistoryFilter) => void }) {
   const { budget, history } = useBudget()
+  const { hidden } = useHiddenAccounts()
   const [limit, setLimit] = useState(PAGE)
   const [selected, setSelected] = useState<HistoryItem | null>(null)
   const set = (p: Partial<HistoryFilter>) => { setLimit(PAGE); onFilterChange({ ...filter, ...p }) }
@@ -94,7 +97,7 @@ export function HistoryPage({ filter, onFilterChange }: { filter: HistoryFilter;
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Все счета</SelectItem>
-                {budget.accounts.map((a) => <SelectItem key={a.row} value={a.name}>{a.name}</SelectItem>)}
+                {budget.accounts.filter((a) => !isHidden(a, hidden) || a.name === filter.account).map((a) => <SelectItem key={a.row} value={a.name}>{a.name}</SelectItem>)}
               </SelectContent>
             </Select>
             <Select value={filter.month} onValueChange={(v) => set({ month: v })}>
