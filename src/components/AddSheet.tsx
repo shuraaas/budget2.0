@@ -12,6 +12,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { SubmitBar, TxForm } from '@/components/TxForm'
 import { DatePicker } from '@/components/DatePicker'
+import { SumInput } from '@/components/SumInput'
 
 type Mode = TxKind | 'transfer' | 'fee'
 
@@ -101,7 +102,7 @@ function TransferForm({ onSubmit }: { onSubmit: (p: { from: Acc; to: Acc; amount
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <Input autoFocus inputMode="decimal" placeholder="0" value={amount} onChange={(e) => setAmount(sanitizeAmount(e.target.value))} className="h-14 text-3xl font-semibold tabular" />
+      <SumInput autoFocus value={amount} onChange={setAmount} currency={accounts.find((x) => x.name === from)?.currency ?? '₽'} />
       <div className="space-y-2"><Label>Откуда</Label><AccountSelect accounts={accounts} balances={balances} value={from} onChange={setFrom} /></div>
       <div className="space-y-2"><Label>Куда</Label><AccountSelect accounts={accounts} balances={balances} value={to} onChange={setTo} /></div>
       <div className="grid grid-cols-2 gap-3">

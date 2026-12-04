@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { Account, BudgetData, TxKind } from '@/lib/budget'
 import { isoToYMD, todayYMD, ymdToIso, ymdToSerial, serialToYMD } from '@/lib/dates'
-import { parseAmount, sanitizeAmount } from '@/lib/format'
+import { parseAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CategoryIcon } from '@/components/common'
 import { DatePicker } from '@/components/DatePicker'
+import { SumInput } from '@/components/SumInput'
 
 const TOP_CATEGORIES = 6
 
@@ -94,18 +95,13 @@ export function TxForm({ kind, budget, initial, submitLabel, onSubmit }: Props) 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <Input
-            autoFocus={!initial}
-            inputMode="decimal"
-            placeholder="0"
-            value={amount}
-            onChange={(e) => setAmount(sanitizeAmount(e.target.value))}
-            aria-invalid={touched && (parsed === null || parsed <= 0)}
-            className="h-14 text-3xl font-semibold tabular"
-          />
-          <span className="text-muted-foreground text-2xl">{acc?.currency ?? '₽'}</span>
-        </div>
+        <SumInput
+          autoFocus={!initial}
+          value={amount}
+          onChange={setAmount}
+          invalid={touched && (parsed === null || parsed <= 0)}
+          currency={acc?.currency ?? '₽'}
+        />
         {refund && <p className="text-positive text-xs">Возврат: сумма запишется со знаком минус и вернётся на счёт</p>}
       </div>
 

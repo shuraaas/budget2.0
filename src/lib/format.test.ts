@@ -1,5 +1,46 @@
 import { describe, expect, it } from 'vitest'
-import { sanitizeAmount } from './format'
+import { parseAmount, sanitizeAmount } from './format'
+
+describe('sanitizeAmount with sums', () => {
+  it('keeps plus signs between terms', () => {
+    expect(sanitizeAmount('139,98+397,96+127,47', true)).toBe('139,98+397,96+127,47')
+    expect(sanitizeAmount('1.5+2.25', true)).toBe('1,5+2,25')
+  })
+
+  it('lets a trailing plus stay while typing', () => {
+    expect(sanitizeAmount('100+', true)).toBe('100+')
+  })
+
+  it('drops a leading or doubled plus', () => {
+    expect(sanitizeAmount('+100', true)).toBe('100')
+    expect(sanitizeAmount('1++2', true)).toBe('1+2')
+    expect(sanitizeAmount('+', true)).toBe('')
+  })
+
+  it('limits decimals in every term', () => {
+    expect(sanitizeAmount('1,999+2,555', true)).toBe('1,99+2,55')
+  })
+
+  it('drops plus signs when sums are off', () => {
+    expect(sanitizeAmount('1+2')).toBe('12')
+  })
+})
+
+describe('parseAmount with sums', () => {
+  it('adds the terms', () => {
+    expect(parseAmount('139,98+397,96+127,47')).toBe(665.41)
+    expect(parseAmount('0,1+0,2')).toBe(0.3)
+  })
+
+  it('ignores a trailing plus', () => {
+    expect(parseAmount('100+')).toBe(100)
+  })
+
+  it('rejects an empty term in the middle', () => {
+    expect(parseAmount('1++2')).toBeNull()
+    expect(parseAmount('+')).toBeNull()
+  })
+})
 
 describe('sanitizeAmount', () => {
   it('keeps digits and turns a dot into a comma', () => {

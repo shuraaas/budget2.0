@@ -10,16 +10,27 @@ export function money(v: number, currency = '₽', opts: { whole?: boolean; sign
   return `${sign}${abs} ${currency}`
 }
 
-export function sanitizeAmount(input: string): string {
-  const s = input.replace(/−/g, '-').replace(/[^\d.,-]/g, '')
-  const [int, ...frac] = s.replace(/-/g, '').split(/[.,]/)
-  return (s.startsWith('-') ? '-' : '') + int + (frac.length ? ',' + frac.join('').slice(0, 2) : '')
+function cleanTerm(t: string): string {
+  const [int, ...frac] = t.replace(/[^\d.,]/g, '').split(/[.,]/)
+  return int + (frac.length ? ',' + frac.join('').slice(0, 2) : '')
+}
+
+export function sanitizeAmount(input: string, allowSum = false): string {
+  const s = input.replace(/−/g, '-').replace(allowSum ? /[^\d.,+-]/g : /[^\d.,-]/g, '')
+  const terms = s.split('+').map(cleanTerm)
+  const body = terms.filter((t, i) => t !== '' || i === terms.length - 1).join('+')
+  return (s.startsWith('-') ? '-' : '') + body
 }
 
 /** «1 000,50» / «1000.5» / «-200» → число; пусто или мусор → null */
 export function parseAmount(input: string): number | null {
-  const s = input.replace(/[\s ]/g, '').replace(',', '.').replace('−', '-')
-  if (!/^-?\d+(\.\d{0,2})?$/.test(s)) return null
-  const n = Number(s)
-  return Number.isFinite(n) ? n : null
+  const terms = input.replace(/[\s ]/g, '').replace(/−/g, '-').split('+')
+  if (terms.length > 1 && terms[terms.length - 1] === '') terms.pop()
+  let sum = 0
+  for (const t of terms) {
+    const s = t.replace(',', '.')
+    if (!/^-?\d+(\.\d{0,2})?$/.test(s)) return null
+    sum += Number(s)
+  }
+  return Number.isFinite(sum) ? round2(sum) : null
 }
