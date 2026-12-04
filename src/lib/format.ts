@@ -12,9 +12,8 @@ export function money(v: number, currency = '₽', opts: { whole?: boolean; sign
 
 export function sanitizeAmount(input: string): string {
   const s = input.replace(/−/g, '-').replace(/[^\d.,-]/g, '')
-  const sep = s.match(/[.,]/)?.[0]
   const [int, ...frac] = s.replace(/-/g, '').split(/[.,]/)
-  return (s.startsWith('-') ? '-' : '') + int + (sep ? sep + frac.join('') : '')
+  return (s.startsWith('-') ? '-' : '') + int + (frac.length ? ',' + frac.join('').slice(0, 2) : '')
 }
 
 /** «1 000,50» / «1000.5» / «-200» → число; пусто или мусор → null */
