@@ -20,9 +20,15 @@ export function AddSheet({ open, onOpenChange }: { open: boolean; onOpenChange: 
   const { budget } = useBudget()
   const m = useBudgetMutations()
   const [mode, setMode] = useState<Mode>('expense')
+  const [amount, setAmount] = useState('')
+
+  const changeOpen = (v: boolean) => {
+    if (!v) setAmount('')
+    onOpenChange(v)
+  }
 
   const success = (text: string, added: Added) => {
-    onOpenChange(false)
+    changeOpen(false)
     toast.success(text, {
       description: added.fee > 0 ? `+ комиссия ${money(added.fee)}` : undefined,
       action: {
@@ -36,7 +42,7 @@ export function AddSheet({ open, onOpenChange }: { open: boolean; onOpenChange: 
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={changeOpen}>
       <SheetContent className="overflow-y-auto pb-0 sm:pb-6">
         <SheetHeader>
           <SheetTitle>Новая операция</SheetTitle>
@@ -56,12 +62,14 @@ export function AddSheet({ open, onOpenChange }: { open: boolean; onOpenChange: 
                   kind={k}
                   budget={budget}
                   submitLabel={k === 'expense' ? 'Добавить расход' : 'Добавить доход'}
+                  amount={amount}
+                  onAmountChange={setAmount}
                   onSubmit={(v) => success(`${v.category}: ${money(Math.abs(v.amount), v.account.currency)}`, m.addTx({ kind: k, ...v }))}
                 />
               </TabsContent>
             ))}
             <TabsContent value="transfer">
-              <TransferForm onSubmit={(p) => success(`Перевод ${money(p.amount, p.from.currency)}: ${p.from.name} → ${p.to.name}`, m.addTransfer(p))} />
+              <TransferForm amount={amount} onAmountChange={setAmount} onSubmit={(p) => success(`Перевод ${money(p.amount, p.from.currency)}: ${p.from.name} → ${p.to.name}`, m.addTransfer(p))} />
             </TabsContent>
             <TabsContent value="fee">
               <FeeForm onSubmit={(p) => success(`Комиссия ${money(p.amount, p.account.currency)}`, m.addFee(p))} />
@@ -75,13 +83,16 @@ export function AddSheet({ open, onOpenChange }: { open: boolean; onOpenChange: 
 
 type Acc = NonNullable<ReturnType<typeof useBudget>['budget']>['accounts'][number]
 
-function TransferForm({ onSubmit }: { onSubmit: (p: { from: Acc; to: Acc; amount: number; date: number; note: string }) => void }) {
+function TransferForm({ amount, onAmountChange: setAmount, onSubmit }: {
+  amount: string
+  onAmountChange: (v: string) => void
+  onSubmit: (p: { from: Acc; to: Acc; amount: number; date: number; note: string }) => void
+}) {
   const { budget, balances } = useBudget()
   const accounts = budget?.accounts.filter((a) => a.enabled) ?? []
   const main = accounts.find((a) => a.main) ?? accounts[0]
   const [from, setFrom] = useState(main?.name ?? '')
   const [to, setTo] = useState(accounts.find((a) => a.name !== main?.name)?.name ?? '')
-  const [amount, setAmount] = useState('')
   const [date, setDate] = useState(ymdToIso(todayYMD()))
   const [note, setNote] = useState('')
   const [error, setError] = useState('')

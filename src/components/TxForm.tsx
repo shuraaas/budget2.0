@@ -36,10 +36,12 @@ interface Props {
   initial?: Partial<{ date: number; account: string; category: string; amount: number; note: string }>
   submitLabel: string
   onSubmit: (v: TxFormValue) => void
+  amount?: string
+  onAmountChange?: (v: string) => void
 }
 
 /** Форма расхода/дохода — для добавления и для редактирования */
-export function TxForm({ kind, budget, initial, submitLabel, onSubmit }: Props) {
+export function TxForm({ kind, budget, initial, submitLabel, onSubmit, amount: sharedAmount, onAmountChange }: Props) {
   const accounts = budget.accounts.filter((a) => a.enabled || a.name === initial?.account)
   const mainAccount = accounts.find((a) => a.main) ?? accounts[0]
   const categories = useMemo(() => {
@@ -54,7 +56,9 @@ export function TxForm({ kind, budget, initial, submitLabel, onSubmit }: Props) 
   }, [budget.categories, budget.expenses, budget.incomes, kind, initial?.category])
 
   const initAmount = initial?.amount ?? null
-  const [amount, setAmount] = useState(initAmount !== null ? String(Math.abs(initAmount)).replace('.', ',') : '')
+  const [ownAmount, setOwnAmount] = useState(initAmount !== null ? String(Math.abs(initAmount)).replace('.', ',') : '')
+  const amount = sharedAmount ?? ownAmount
+  const setAmount = onAmountChange ?? setOwnAmount
   const [refundState, setRefund] = useState(kind === 'expense' && (initAmount ?? 0) < 0)
   const refund = kind === 'expense' && refundState
   const [category, setCategory] = useState(initial?.category ?? '')
