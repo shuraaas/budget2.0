@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import type { HistoryItem } from '@/lib/budget'
 import { formatDay } from '@/lib/dates'
 import { useBudget, useBudgetMutations } from '@/hooks/useBudget'
+import { useCanWrite } from '@/hooks/useOutbox'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import {
@@ -16,12 +17,15 @@ import { TxForm } from '@/components/TxForm'
 export function TxSheet({ item, onClose }: { item: HistoryItem | null; onClose: () => void }) {
   const { budget } = useBudget()
   const { updateTx, removeItem } = useBudgetMutations()
+  const canWrite = useCanWrite()
   const [editing, setEditing] = useState(false)
   const [confirm, setConfirm] = useState(false)
 
   if (!item || !budget) return null
   const isTransfer = item.type === 'transfer'
   const title = isTransfer ? 'Перевод' : item.tx.kind === 'income' ? 'Доход' : 'Расход'
+  const pending = isTransfer ? item.rows[0].pending : item.tx.pending
+  const locked = !pending && !canWrite
 
   const rows: [string, React.ReactNode][] = isTransfer
     ? [
@@ -37,7 +41,7 @@ export function TxSheet({ item, onClose }: { item: HistoryItem | null; onClose: 
       ]
 
   const doDelete = () => {
-    removeItem.mutate(item)
+    removeItem(item)
     toast('Запись удалена')
     onClose()
   }
@@ -74,16 +78,18 @@ export function TxSheet({ item, onClose }: { item: HistoryItem | null; onClose: 
                   ))}
                 </dl>
                 <div className="flex gap-2">
-                  {!isTransfer && (
-                    <Button variant="outline" className="flex-1" onClick={() => setEditing(true)}>
+                  {!isTransfer && !pending && (
+                    <Button variant="outline" className="flex-1" disabled={locked} onClick={() => setEditing(true)}>
                       <Pencil /> Изменить
                     </Button>
                   )}
-                  <Button variant="outline" className="text-destructive flex-1" onClick={() => setConfirm(true)}>
+                  <Button variant="outline" className="text-destructive flex-1" disabled={locked} onClick={() => setConfirm(true)}>
                     <Trash2 /> Удалить
                   </Button>
                 </div>
-                {isTransfer && <p className="text-muted-foreground text-xs">Перевод — это две строки в таблице. Чтобы изменить, удалите его и создайте заново.</p>}
+                {pending && <p className="text-muted-foreground text-xs">Ещё не отправлено в таблицу. Уйдёт туда, когда будут сеть и вход.</p>}
+                {locked && <p className="text-muted-foreground text-xs">Изменить или удалить можно, когда есть сеть и выполнен вход.</p>}
+                {isTransfer && !pending && <p className="text-muted-foreground text-xs">Перевод — это две строки в таблице. Чтобы изменить, удалите его и создайте заново.</p>}
               </div>
             )}
           </div>
@@ -94,7 +100,9 @@ export function TxSheet({ item, onClose }: { item: HistoryItem | null; onClose: 
         <AlertDialogContent>
           <AlertDialogTitle>Удалить запись?</AlertDialogTitle>
           <AlertDialogDescription>
-            {isTransfer ? 'Обе строки перевода будут удалены из таблицы.' : 'Строка будет удалена из таблицы.'} Это нельзя отменить.
+            {pending
+              ? 'Запись ещё не отправлена и не попадёт в таблицу.'
+              : `${isTransfer ? 'Обе строки перевода будут удалены из таблицы.' : 'Строка будет удалена из таблицы.'} Это нельзя отменить.`}
           </AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>Отмена</AlertDialogCancel>

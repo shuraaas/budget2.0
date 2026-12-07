@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Search, SearchX, X } from 'lucide-react'
+import { Clock, Search, SearchX, X } from 'lucide-react'
 import type { HistoryItem } from '@/lib/budget'
 import { formatDay, MONTHS_FULL, serialToYMD } from '@/lib/dates'
 import { cn } from '@/lib/utils'
@@ -164,6 +164,7 @@ function HistoryRow({ item, onClick }: { item: HistoryItem; onClick: () => void 
           <div className="font-medium">Перевод</div>
           <div className="text-muted-foreground truncate text-xs">{item.from} → {item.to}</div>
         </div>
+        {item.rows[0].pending && <PendingMark />}
         <Amount value={item.amount} currency={item.currency} className="text-muted-foreground font-medium" />
       </button>
     )
@@ -181,7 +182,12 @@ function HistoryRow({ item, onClick }: { item: HistoryItem; onClick: () => void 
           {[t.note && t.note.toLowerCase() !== t.category.toLowerCase() ? t.note : '', t.account].filter(Boolean).join(' · ')}
         </div>
       </div>
+      {t.pending && <PendingMark />}
       <Amount value={shown} currency={t.currency} sign className={cn('font-medium', shown > 0 && 'text-positive')} />
     </button>
   )
+}
+
+function PendingMark() {
+  return <Clock role="img" aria-label="Ещё не отправлено в таблицу" className="text-muted-foreground size-3.5 shrink-0" />
 }

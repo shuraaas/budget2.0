@@ -11,12 +11,15 @@ import {
 import { FEE_CATEGORY, SHEETS } from '@/lib/config'
 import { nowSerial } from '@/lib/dates'
 import { locateNamedRow, locateTxRows, sheetOf } from '@/lib/locate'
-import { applyCategoryChange, applyFlags, insertTxs, nextRow, removeTxs, replaceTx, rowsToTxs } from '@/lib/optimistic'
+import { applyCategoryChange, applyFlags, removeTxs, replaceTx } from '@/lib/optimistic'
+import { type OutboxItem, txsOfItem, withPending } from '@/lib/outbox'
+import { deleteTxs } from '@/lib/txWrites'
+import { BUDGET_KEY, outbox, useOutboxItems } from '@/hooks/useOutbox'
 import { appendRows, deleteRows, fetchAll, updateRow, writeCells } from '@/lib/sheets'
 import { type FlagChange, type NewAccount, balanceFormula, newAccountRow, nextAccountId, opsCount, validateNewAccount } from '@/lib/accounts'
 import { type CategoryChange, type NewCategory, categoryCells, categoryOpsCount, newCategoryRow, nextCategoryId, validateCategoryKinds, validateNewCategory } from '@/lib/categories'
 
-const KEY = ['budget']
+const KEY = BUDGET_KEY
 
 export function useBudget() {
   const { token } = useAuth()
@@ -38,12 +41,16 @@ export function useBudget() {
       return { data, textDates: findTextDates(raw.expenses, raw.incomes) }
     },
   })
+  const items = useOutboxItems()
+  const budget = useMemo(
+    () => (query.data && sheet ? withPending(query.data.data, items, sheet.id) : query.data?.data),
+    [query.data, items, sheet],
+  )
   const derived = useMemo(() => {
-    if (!query.data) return null
-    const { data } = query.data
-    return { balances: computeBalances(data), history: buildHistory(data) }
-  }, [query.data])
-  return { ...query, budget: query.data?.data, textDates: query.data?.textDates ?? [], ...derived }
+    if (!budget) return null
+    return { balances: computeBalances(budget), history: buildHistory(budget) }
+  }, [budget])
+  return { ...query, budget, textDates: query.data?.textDates ?? [], ...derived }
 }
 
 export function plural(n: number) {
@@ -56,21 +63,13 @@ export function plural(n: number) {
 
 interface Cached { data: BudgetData; textDates: ReturnType<typeof findTextDates> }
 interface NewRows { fee: number; expenses: Row[]; incomes: Row[] }
-interface Prepared extends NewRows { txs: Tx[] }
-export interface Added { fee: number; txs: Tx[] }
+export interface Added { fee: number; item: OutboxItem }
 interface TxEdit { original: Tx; next: { date: number; account: Account; category: string; amount: number; note: string } }
 
 const WRITES = { id: 'sheet-writes' }
 const STRUCTURE = ['budget-structure']
 
 const txsOf = (item: HistoryItem): Tx[] => (item.type === 'tx' ? [item.tx] : item.rows)
-
-async function deleteTxs(txs: Tx[]) {
-  for (const sheet of [SHEETS.expenses, SHEETS.incomes]) {
-    const part = txs.filter((t) => sheetOf(t) === sheet)
-    if (part.length) await deleteRows(sheet, await locateTxRows(part))
-  }
-}
 
 async function freshOps(): Promise<BudgetData> {
   const raw = await fetchAll()
@@ -80,10 +79,11 @@ async function freshOps(): Promise<BudgetData> {
 export function useBudgetMutations() {
   const qc = useQueryClient()
   const { email } = useAuth()
+  const { sheet } = useSpreadsheet()
   const author = authorName(email)
 
   const refresh = () => qc.invalidateQueries({ queryKey: KEY })
-  const current = () => qc.getQueriesData<Cached>({ queryKey: KEY }).find(([, v]) => v)?.[1]?.data
+  const serverData = () => (sheet ? qc.getQueryData<Cached>([...KEY, sheet.id])?.data : undefined)
   const patch = async (fn: (d: BudgetData) => BudgetData) => {
     await qc.cancelQueries({ queryKey: KEY })
     qc.setQueriesData<Cached>({ queryKey: KEY }, (old) => (old ? { ...old, data: fn(old.data) } : old))
@@ -95,44 +95,51 @@ export function useBudgetMutations() {
   }
   const structural = { scope: WRITES, mutationKey: STRUCTURE, onSettled: refresh }
 
-  const appendTx = useMutation({
-    ...instant,
-    mutationFn: async (p: Prepared) => {
-      await appendRows(SHEETS.expenses, p.expenses)
-      await appendRows(SHEETS.incomes, p.incomes)
-    },
-    onMutate: (p: Prepared) => patch((d) => insertTxs(d, p.txs)),
-  })
-
-  const submit = (rows: NewRows): Added => {
-    const d = current()
-    const txs = [
-      ...rowsToTxs('expense', rows.expenses, d ? nextRow(d, 'expense') : 2),
-      ...rowsToTxs('income', rows.incomes, d ? nextRow(d, 'income') : 2),
-    ]
-    appendTx.mutate({ ...rows, txs })
-    return { fee: rows.fee, txs }
+  const submit = (addedAt: number, rows: NewRows): Added => {
+    const item: OutboxItem = {
+      id: crypto.randomUUID(), sheetId: sheet?.id ?? '', author, addedAt,
+      expenses: rows.expenses, incomes: rows.incomes, fee: rows.fee, attempts: 0,
+    }
+    void outbox.add(item)
+    return { fee: rows.fee, item }
   }
 
-  const addTx = (t: NewTx) => submit(rowsForNewTx(t, author, nowSerial()))
-  const addTransfer = (p: { from: Account; to: Account; amount: number; date: number; note: string }) =>
-    submit({ expenses: rowsForTransfer(p.from, p.to, p.amount, p.date, p.note, author, nowSerial()), incomes: [], fee: 0 })
-  const addFee = (p: { account: Account; amount: number; date: number; note: string }) =>
-    submit({
+  const addTx = (t: NewTx) => {
+    const at = nowSerial()
+    return submit(at, rowsForNewTx(t, author, at))
+  }
+  const addTransfer = (p: { from: Account; to: Account; amount: number; date: number; note: string }) => {
+    const at = nowSerial()
+    return submit(at, { expenses: rowsForTransfer(p.from, p.to, p.amount, p.date, p.note, author, at), incomes: [], fee: 0 })
+  }
+  const addFee = (p: { account: Account; amount: number; date: number; note: string }) => {
+    const at = nowSerial()
+    return submit(at, {
       expenses: [expenseRow({
         date: p.date, account: p.account.name, category: FEE_CATEGORY, amount: p.amount,
         note: p.note || 'комиссия', currency: p.account.currency,
-      }, author, nowSerial())],
+      }, author, at)],
       incomes: [],
       fee: 0,
     })
+  }
+
+  const removeRows = useMutation({
+    ...instant,
+    mutationFn: (txs: Tx[]) => deleteTxs(txs),
+    onMutate: (txs: Tx[]) => patch((d) => removeTxs(d, txs)),
+  })
 
   /** «Отменить» сразу после добавления — аналог команды «удали» у бота */
-  const undoAdd = useMutation({
-    ...instant,
-    mutationFn: (a: Added) => deleteTxs(a.txs),
-    onMutate: (a: Added) => patch((d) => removeTxs(d, a.txs)),
-  })
+  const undoAdd = (a: Added) => {
+    if (outbox.has(a.item.id)) {
+      void outbox.remove(a.item.id)
+      return
+    }
+    const d = serverData()
+    const txs = d ? txsOfItem(d, a.item) : []
+    if (txs.length) removeRows.mutate(txs)
+  }
 
   const updateTx = useMutation({
     ...instant,
@@ -148,11 +155,12 @@ export function useBudgetMutations() {
     })),
   })
 
-  const removeItem = useMutation({
-    ...instant,
-    mutationFn: (item: HistoryItem) => deleteTxs(txsOf(item)),
-    onMutate: (item: HistoryItem) => patch((d) => removeTxs(d, txsOf(item))),
-  })
+  const removeItem = (item: HistoryItem) => {
+    const txs = txsOf(item)
+    const pending = txs.find((t) => t.pending)?.pending
+    if (pending) void outbox.remove(pending)
+    else removeRows.mutate(txs)
+  }
 
   const setAccountFlags = useMutation({
     ...instant,

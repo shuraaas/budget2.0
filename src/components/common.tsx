@@ -1,9 +1,10 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { AlertTriangle, ArrowRightLeft, LogOut, RefreshCw } from 'lucide-react'
-import { useAuth } from '@/lib/auth'
 import { categoryMeta } from '@/lib/categoryMeta'
 import { cn } from '@/lib/utils'
-import { useBudget, useSyncing } from '@/hooks/useBudget'
+import { plural, useBudget, useSyncing } from '@/hooks/useBudget'
+import { useCanWrite, usePending, useSending, useSignOut } from '@/hooks/useOutbox'
+import { SyncBanner } from '@/components/SyncBanner'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/misc'
 import {
@@ -12,28 +13,40 @@ import {
 
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
   const { refetch, isFetching } = useBudget()
-  const syncing = useSyncing()
-  const { signOut } = useAuth()
+  const writing = useSyncing()
+  const sending = useSending()
+  const syncing = writing || sending
+  const canWrite = useCanWrite()
+  const signOut = useSignOut()
+  const unsent = usePending().length
   const [confirm, setConfirm] = useState(false)
   return (
-    <header className="bg-background/85 sticky top-0 z-20 -mx-4 mb-1 flex items-center justify-between gap-2 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3 backdrop-blur-md">
-      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-      <div className="flex items-center gap-1">
-        {children}
-        <Button variant="ghost" size="icon" aria-label={syncing ? 'Сохраняю в таблицу' : 'Обновить'} onClick={() => refetch()} disabled={isFetching || syncing}>
-          <RefreshCw className={cn((isFetching || syncing) && 'animate-spin')} />
-        </Button>
-        <Button variant="ghost" size="icon" aria-label="Выйти" onClick={() => setConfirm(true)} className="text-muted-foreground">
-          <LogOut />
-        </Button>
+    <header className="bg-background/85 sticky top-0 z-20 -mx-4 mb-1 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3 backdrop-blur-md">
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <div className="flex items-center gap-1">
+          {children}
+          <Button variant="ghost" size="icon" aria-label={syncing ? 'Сохраняю в таблицу' : 'Обновить'} onClick={() => refetch()} disabled={isFetching || syncing || !canWrite}>
+            <RefreshCw className={cn((isFetching || syncing) && 'animate-spin')} />
+          </Button>
+          <Button variant="ghost" size="icon" aria-label="Выйти" onClick={() => setConfirm(true)} className="text-muted-foreground">
+            <LogOut />
+          </Button>
+        </div>
       </div>
+      <SyncBanner />
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogTitle>Выйти из аккаунта?</AlertDialogTitle>
-          <AlertDialogDescription>Чтобы снова увидеть данные, нужно будет войти через Google.</AlertDialogDescription>
+          <AlertDialogDescription>
+            {unsent > 0
+              ? `${unsent} ${plural(unsent)} ещё не отправлены в таблицу и пропадут. `
+              : ''}
+            Чтобы снова увидеть данные, нужно будет войти через Google.
+          </AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>Отмена</AlertDialogCancel>
-            <AlertDialogAction onClick={signOut}>Выйти</AlertDialogAction>
+            <AlertDialogAction onClick={() => void signOut()}>Выйти</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

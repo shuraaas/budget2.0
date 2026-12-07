@@ -1,9 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient } from '@tanstack/react-query'
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { AuthProvider } from '@/lib/auth'
+import { PERSIST_MAX_AGE, persister } from '@/lib/persist'
 import { SpreadsheetProvider } from '@/lib/spreadsheet'
-import { AuthError } from '@/lib/sheets'
+import { AuthError, NetworkError } from '@/lib/sheets'
 import { Toaster } from '@/components/ui/misc'
 import App from './App'
 import './index.css'
@@ -11,7 +13,8 @@ import './index.css'
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: (count, err) => !(err instanceof AuthError) && count < 2,
+      gcTime: Infinity,
+      retry: (count, err) => !(err instanceof AuthError) && !(err instanceof NetworkError) && count < 2,
       refetchOnWindowFocus: true,
     },
   },
@@ -20,12 +23,20 @@ const queryClient = new QueryClient({
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AuthProvider>
-      <QueryClientProvider client={queryClient}>
+      <PersistQueryClientProvider
+        client={queryClient}
+        persistOptions={{
+          persister,
+          maxAge: PERSIST_MAX_AGE,
+          buster: '1',
+          dehydrateOptions: { shouldDehydrateQuery: (q) => q.queryKey[0] === 'budget' && q.state.status === 'success' },
+        }}
+      >
         <SpreadsheetProvider>
           <App />
           <Toaster />
         </SpreadsheetProvider>
-      </QueryClientProvider>
+      </PersistQueryClientProvider>
     </AuthProvider>
   </StrictMode>,
 )

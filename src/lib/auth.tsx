@@ -12,6 +12,7 @@ interface Stored { token: string; exp: number; email?: string; scope?: string }
 
 interface AuthState {
   ready: boolean
+  session: boolean
   token: string | null
   email: string | null
   error: string | null
@@ -26,11 +27,12 @@ function readStored(): Stored | null {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const s = JSON.parse(raw) as Stored
-    return Date.now() < s.exp && s.scope === SCOPES ? s : null
+    return s.scope === SCOPES ? s : null
   } catch {
     return null
   }
 }
+const liveToken = (s: Stored | null) => (s && Date.now() < s.exp ? s.token : null)
 function writeStored(s: Stored | null) {
   try {
     if (s) localStorage.setItem(STORAGE_KEY, JSON.stringify(s))
@@ -39,7 +41,7 @@ function writeStored(s: Stored | null) {
 }
 
 // Токен держим и в модуле: запросы к таблице могут стартовать раньше эффектов провайдера
-let currentToken: string | null = readStored()?.token ?? null
+let currentToken: string | null = liveToken(readStored())
 let onExpire: () => void = () => {}
 setAuthHandlers(() => currentToken, () => onExpire())
 
@@ -57,21 +59,23 @@ function loadGis(): Promise<void> {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const stored = readStored()
-  const [token, setToken] = useState<string | null>(stored?.token ?? null)
+  const [session, setSession] = useState(!!stored)
+  const [token, setToken] = useState<string | null>(liveToken(stored))
   const [email, setEmail] = useState<string | null>(stored?.email ?? null)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const clientRef = useRef<google.accounts.oauth2.TokenClient | null>(null)
 
-  const signOutLocal = useCallback(() => {
-    writeStored(null)
+  const expire = useCallback(() => {
+    const s = readStored()
+    if (s) writeStored({ ...s, exp: 0 })
     currentToken = null
     setToken(null)
   }, [])
 
   useEffect(() => {
-    onExpire = signOutLocal
-  }, [signOutLocal])
+    onExpire = expire
+  }, [expire])
 
   useEffect(() => {
     if (!isConfigured()) {
@@ -79,8 +83,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setReady(true)
       return
     }
-    loadGis()
+    const start = () => loadGis()
       .then(() => {
+        if (clientRef.current) return
         clientRef.current = google.accounts.oauth2.initTokenClient({
           client_id: config.clientId,
           scope: SCOPES,
@@ -106,6 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setError(null)
             currentToken = resp.access_token
             setToken(resp.access_token)
+            setSession(true)
           },
           error_callback: (err) => {
             if (err.type !== 'popup_closed') setError(`Не удалось открыть окно входа (${err.type})`)
@@ -117,30 +123,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setError(e.message)
         setReady(true)
       })
+    const retry = () => { if (!clientRef.current) void start() }
+    void start()
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
   }, [])
 
-  // Токен живёт ~1 час: по истечении показываем экран входа
+  // Токен живёт ~1 час: по истечении сбрасываем его, данные остаются на экране
   useEffect(() => {
     if (!token) return
     const s = readStored()
     if (!s) return
-    const t = window.setTimeout(signOutLocal, Math.max(0, s.exp - Date.now()))
+    const t = window.setTimeout(expire, Math.max(0, s.exp - Date.now()))
     return () => window.clearTimeout(t)
-  }, [token, signOutLocal])
+  }, [token, expire])
 
   const signIn = useCallback(() => {
+    if (!clientRef.current) {
+      setError('Нет связи с Google, попробуйте, когда появится сеть')
+      return
+    }
     setError(null)
-    clientRef.current?.requestAccessToken({ prompt: '' })
+    clientRef.current.requestAccessToken({ prompt: '' })
   }, [])
 
   const signOut = useCallback(() => {
     if (currentToken && window.google?.accounts?.oauth2) {
       google.accounts.oauth2.revoke(currentToken, () => {})
     }
-    signOutLocal()
-  }, [signOutLocal])
+    writeStored(null)
+    currentToken = null
+    setToken(null)
+    setSession(false)
+    setEmail(null)
+  }, [setSession])
 
-  const value = useMemo(() => ({ ready, token, email, error, signIn, signOut }), [ready, token, email, error, signIn, signOut])
+  const value = useMemo(() => ({ ready, session, token, email, error, signIn, signOut }), [ready, session, token, email, error, signIn, signOut])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

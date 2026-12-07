@@ -8,6 +8,7 @@ import type { Cell, Row } from './budget'
 const BASE = 'https://sheets.googleapis.com/v4/spreadsheets'
 
 export class AuthError extends Error {}
+export class NetworkError extends Error {}
 
 type TokenGetter = () => string | null
 let getToken: TokenGetter = () => null
@@ -28,10 +29,15 @@ export function setSpreadsheetId(id: string) {
 async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
   const token = getToken()
   if (!token) throw new AuthError('Нужно войти')
-  const res = await fetch(url, {
-    ...init,
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...init.headers },
-  })
+  let res: Response
+  try {
+    res = await fetch(url, {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...init.headers },
+    })
+  } catch {
+    throw new NetworkError('Нет связи с Google')
+  }
   if (res.status === 401) {
     onUnauthorized()
     throw new AuthError('Сессия истекла, войдите снова')
@@ -84,6 +90,15 @@ export async function fetchAll(): Promise<RawData> {
   )
   const [accounts, categories, expenses, incomes] = data.valueRanges.map((v) => v.values ?? [])
   return { accounts, categories, expenses, incomes }
+}
+
+export async function readStampColumns(): Promise<{ expenses: Row[]; incomes: Row[] }> {
+  const params = [`${q(SHEETS.expenses)}!H2:I`, `${q(SHEETS.incomes)}!G2:H`].map((r) => `ranges=${enc(r)}`).join('&')
+  const data = await request<{ valueRanges: { values?: Row[] }[] }>(
+    `/values:batchGet?${params}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`,
+  )
+  const [expenses, incomes] = data.valueRanges.map((v) => v.values ?? [])
+  return { expenses, incomes }
 }
 
 /** Добавить строки в конец листа (Google сам вставит новые строки) */

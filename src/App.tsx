@@ -3,6 +3,7 @@ import { BarChart3, List, Plus, Wallet } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { useSpreadsheet } from '@/lib/spreadsheet'
 import { cn } from '@/lib/utils'
+import { useOutboxSync } from '@/hooks/useOutbox'
 import { LoginScreen } from '@/components/LoginScreen'
 import { SpreadsheetScreen } from '@/components/SpreadsheetScreen'
 import { AccountsPage } from '@/components/AccountsPage'
@@ -21,13 +22,14 @@ const TABS: { id: Tab; label: string; icon: typeof Wallet }[] = [
 ]
 
 export default function App() {
-  const { token } = useAuth()
+  const { token, session } = useAuth()
   const { sheet } = useSpreadsheet()
   const [tab, setTab] = useState<Tab>('accounts')
   const [addOpen, setAddOpen] = useState(false)
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>({ kind: 'all', account: 'all', month: 'all', search: '' })
+  useOutboxSync()
 
-  if (!token) return <LoginScreen />
+  if (!session || (!sheet && !token)) return <LoginScreen />
   if (!sheet) return <SpreadsheetScreen />
 
   const openAccount = (name: string) => {

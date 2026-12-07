@@ -1,10 +1,12 @@
 import { FileSpreadsheet } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { useSpreadsheet } from '@/lib/spreadsheet'
+import { useSignOut } from '@/hooks/useOutbox'
 import { Button } from '@/components/ui/button'
 
 export function SpreadsheetScreen() {
-  const { email, signOut } = useAuth()
+  const { email } = useAuth()
+  const signOut = useSignOut()
   const { choose, choosing, error } = useSpreadsheet()
   return (
     <div className="pt-safe flex min-h-dvh flex-col items-center justify-center gap-3 px-6 text-center">
@@ -21,7 +23,7 @@ export function SpreadsheetScreen() {
       {error && <p className="text-destructive mt-2 max-w-xs text-sm">{error}</p>}
       <p className="text-muted-foreground mt-6 text-xs">
         {email ? `Вы вошли как ${email}. ` : ''}
-        <button type="button" className="underline underline-offset-2" onClick={signOut}>Выйти</button>
+        <button type="button" className="underline underline-offset-2" onClick={() => void signOut()}>Выйти</button>
       </p>
     </div>
   )

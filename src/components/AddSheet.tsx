@@ -4,6 +4,7 @@ import type { TxKind } from '@/lib/budget'
 import { isoToYMD, todayYMD, ymdToIso, ymdToSerial } from '@/lib/dates'
 import { money, parseAmount, round2, sanitizeAmount } from '@/lib/format'
 import { type Added, useBudget, useBudgetMutations } from '@/hooks/useBudget'
+import { useCanWrite } from '@/hooks/useOutbox'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -19,6 +20,7 @@ type Mode = TxKind | 'transfer' | 'fee'
 export function AddSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const { budget } = useBudget()
   const m = useBudgetMutations()
+  const canWrite = useCanWrite()
   const [mode, setMode] = useState<Mode>('expense')
   const [amount, setAmount] = useState('')
 
@@ -30,11 +32,14 @@ export function AddSheet({ open, onOpenChange }: { open: boolean; onOpenChange: 
   const success = (text: string, added: Added) => {
     changeOpen(false)
     toast.success(text, {
-      description: added.fee > 0 ? `+ комиссия ${money(added.fee)}` : undefined,
+      description: [
+        added.fee > 0 ? `+ комиссия ${money(added.fee)}` : '',
+        canWrite ? '' : 'Отправлю в таблицу, когда будут сеть и вход',
+      ].filter(Boolean).join('. ') || undefined,
       action: {
         label: 'Отменить',
         onClick: () => {
-          m.undoAdd.mutate(added)
+          m.undoAdd(added)
           toast('Запись удалена')
         },
       },

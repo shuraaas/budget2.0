@@ -63,6 +63,7 @@ export interface Tx {
   author: string
   addedAt: number
   currency: string
+  pending?: string
 }
 
 /** То, что показываем в истории: обычная операция или собранный из двух строк перевод */

@@ -1,6 +1,7 @@
 import { ExternalLink, FileSpreadsheet } from 'lucide-react'
 import { toast } from 'sonner'
 import { spreadsheetUrl, useSpreadsheet } from '@/lib/spreadsheet'
+import { useCanWrite } from '@/hooks/useOutbox'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -16,6 +17,7 @@ export function SettingsSheet({ open, onOpenChange, tab, onTabChange }: {
   onTabChange: (t: SettingsTab) => void
 }) {
   const { sheet, choose, choosing } = useSpreadsheet()
+  const canWrite = useCanWrite()
   const change = () => {
     onOpenChange(false)
     void choose().then((err) => { if (err) toast.error(err) })
@@ -39,16 +41,23 @@ export function SettingsSheet({ open, onOpenChange, tab, onTabChange }: {
                 <ExternalLink className="text-muted-foreground size-3.5 shrink-0" />
               </span>
             </a>
-            <Button variant="outline" size="sm" disabled={choosing} onClick={change}>Сменить</Button>
+            <Button variant="outline" size="sm" disabled={choosing || !canWrite} onClick={change}>Сменить</Button>
           </div>
+        )}
+        {!canWrite && (
+          <p className="bg-muted text-muted-foreground mx-5 mb-4 rounded-lg px-3 py-2 text-xs">
+            Настройки можно менять, когда есть сеть и выполнен вход.
+          </p>
         )}
         <Tabs value={tab} onValueChange={(v) => onTabChange(v as SettingsTab)} className="px-5 pb-5">
           <TabsList>
             <TabsTrigger value="accounts">Счета</TabsTrigger>
             <TabsTrigger value="categories">Категории</TabsTrigger>
           </TabsList>
-          <TabsContent value="accounts"><AccountsPanel /></TabsContent>
-          <TabsContent value="categories"><CategoriesPanel /></TabsContent>
+          <fieldset disabled={!canWrite} className="min-w-0 disabled:opacity-60">
+            <TabsContent value="accounts"><AccountsPanel /></TabsContent>
+            <TabsContent value="categories"><CategoriesPanel /></TabsContent>
+          </fieldset>
         </Tabs>
       </SheetContent>
     </Sheet>
