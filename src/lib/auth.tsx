@@ -1,14 +1,16 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { config, isConfigured } from './config'
-import { setAuthHandlers } from './sheets'
+import { NetworkError, setAuthHandlers } from './sheets'
 
 // Чтение и запись таблиц + почта для подписи «Кто добавил»
 const FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
-const SCOPES = `${FILE_SCOPE} openid email`
+const APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata'
+const SCOPES = `${FILE_SCOPE} ${APPDATA_SCOPE} openid email`
 const STORAGE_KEY = 'budget.auth'
+const RENEW_AHEAD = 4 * 60_000
 
-interface Stored { token: string; exp: number; email?: string; scope?: string }
+interface Stored { token: string; exp: number; email?: string; scope?: string; sealed?: string }
 
 interface AuthState {
   ready: boolean
@@ -22,17 +24,20 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null)
 
-function readStored(): Stored | null {
+function readRaw(): Stored | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    const s = JSON.parse(raw) as Stored
-    return s.scope === SCOPES ? s : null
+    return raw ? (JSON.parse(raw) as Stored) : null
   } catch {
     return null
   }
 }
+function readStored(): Stored | null {
+  const s = readRaw()
+  return s?.scope === SCOPES ? s : null
+}
 const liveToken = (s: Stored | null) => (s && Date.now() < s.exp ? s.token : null)
+const expiresAt = (seconds: number) => Date.now() + (Number(seconds) - 60) * 1000
 function writeStored(s: Stored | null) {
   try {
     if (s) localStorage.setItem(STORAGE_KEY, JSON.stringify(s))
@@ -42,8 +47,77 @@ function writeStored(s: Stored | null) {
 
 // Токен держим и в модуле: запросы к таблице могут стартовать раньше эффектов провайдера
 let currentToken: string | null = liveToken(readStored())
-let onExpire: () => void = () => {}
-setAuthHandlers(() => currentToken, () => onExpire())
+const tokenListeners = new Set<(t: string | null) => void>()
+function publish(t: string | null) {
+  currentToken = t
+  tokenListeners.forEach((fn) => fn(t))
+}
+
+function markExpired() {
+  const s = readStored()
+  if (s && s.exp > 0) writeStored({ ...s, exp: 0 })
+  publish(null)
+}
+
+class WorkerError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function workerPost<T>(path: string, body: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`${config.authUrl}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    throw new NetworkError('Нет связи с сервером входа')
+  }
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string; detail?: string }
+  if (!res.ok) throw new WorkerError(res.status, data.detail || data.error || `Ошибка ${res.status}`)
+  return data
+}
+
+let renewing: Promise<string | null> | null = null
+
+function renew(): Promise<string | null> {
+  const s = readStored()
+  if (!config.authUrl || !s?.sealed) {
+    markExpired()
+    return Promise.resolve(null)
+  }
+  renewing ??= (async () => {
+    try {
+      const r = await workerPost<{ accessToken: string; expiresIn: number }>('/refresh', { sealed: s.sealed })
+      writeStored({ ...(readStored() ?? s), token: r.accessToken, exp: expiresAt(r.expiresIn) })
+      publish(r.accessToken)
+      return r.accessToken
+    } catch (e) {
+      if (e instanceof WorkerError && e.status === 401) {
+        const latest = readStored()
+        if (latest) writeStored({ ...latest, sealed: undefined, exp: 0 })
+        publish(null)
+      }
+      return null
+    } finally {
+      renewing = null
+    }
+  })()
+  return renewing
+}
+
+async function validToken(): Promise<string | null> {
+  const s = readStored()
+  if (currentToken && s && Date.now() < s.exp) return currentToken
+  return renew()
+}
+
+setAuthHandlers(validToken, renew)
 
 function loadGis(): Promise<void> {
   if (window.google?.accounts?.oauth2) return Promise.resolve()
@@ -57,6 +131,8 @@ function loadGis(): Promise<void> {
   })
 }
 
+const SCOPE_ERROR = 'Нужно разрешить доступ к файлам, которые вы выберете в приложении: без него оно не работает'
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const stored = readStored()
   const [session, setSession] = useState(!!stored)
@@ -64,18 +140,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState<string | null>(stored?.email ?? null)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const clientRef = useRef<google.accounts.oauth2.TokenClient | null>(null)
-
-  const expire = useCallback(() => {
-    const s = readStored()
-    if (s) writeStored({ ...s, exp: 0 })
-    currentToken = null
-    setToken(null)
-  }, [])
+  const clientRef = useRef<{ start: () => void } | null>(null)
 
   useEffect(() => {
-    onExpire = expire
-  }, [expire])
+    tokenListeners.add(setToken)
+    return () => { tokenListeners.delete(setToken) }
+  }, [])
 
   useEffect(() => {
     if (!isConfigured()) {
@@ -83,40 +153,80 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setReady(true)
       return
     }
+    const finish = (s: Stored) => {
+      writeStored(s)
+      setEmail(s.email ?? null)
+      setError(null)
+      publish(s.token)
+      setSession(true)
+    }
+    const viaWorker = () => {
+      const client = google.accounts.oauth2.initCodeClient({
+        client_id: config.clientId,
+        scope: SCOPES,
+        ux_mode: 'popup',
+        login_hint: readRaw()?.email,
+        callback: async (resp) => {
+          if (resp.error) {
+            setError(`Вход не выполнен: ${resp.error}`)
+            return
+          }
+          if (!resp.scope?.split(' ').includes(FILE_SCOPE)) {
+            setError(SCOPE_ERROR)
+            return
+          }
+          try {
+            const r = await workerPost<{ accessToken: string; expiresIn: number; email: string | null; sealed: string | null }>(
+              '/exchange', { code: resp.code },
+            )
+            const prev = readStored()
+            if (!r.sealed) console.warn('Google не выдал refresh-токен: вход продлеваться не будет')
+            finish({
+              token: r.accessToken, exp: expiresAt(r.expiresIn), scope: SCOPES,
+              email: r.email ?? prev?.email, sealed: r.sealed ?? prev?.sealed,
+            })
+          } catch (e) {
+            setError(`Вход не выполнен: ${(e as Error).message}`)
+          }
+        },
+        error_callback: (err) => {
+          if (err.type !== 'popup_closed') setError(`Не удалось открыть окно входа (${err.type})`)
+        },
+      })
+      return { start: () => client.requestCode() }
+    }
+    const direct = () => {
+      const client = google.accounts.oauth2.initTokenClient({
+        client_id: config.clientId,
+        scope: SCOPES,
+        callback: async (resp) => {
+          if (resp.error) {
+            setError(`Вход не выполнен: ${resp.error}`)
+            return
+          }
+          if (!google.accounts.oauth2.hasGrantedAllScopes(resp, FILE_SCOPE)) {
+            setError(SCOPE_ERROR)
+            return
+          }
+          let mail: string | undefined
+          try {
+            const r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+              headers: { Authorization: `Bearer ${resp.access_token}` },
+            })
+            mail = ((await r.json()) as { email?: string }).email
+          } catch { /* не критично */ }
+          finish({ token: resp.access_token, exp: expiresAt(Number(resp.expires_in)), email: mail, scope: SCOPES })
+        },
+        error_callback: (err) => {
+          if (err.type !== 'popup_closed') setError(`Не удалось открыть окно входа (${err.type})`)
+        },
+      })
+      return { start: () => client.requestAccessToken({ prompt: '' }) }
+    }
     const start = () => loadGis()
       .then(() => {
         if (clientRef.current) return
-        clientRef.current = google.accounts.oauth2.initTokenClient({
-          client_id: config.clientId,
-          scope: SCOPES,
-          callback: async (resp) => {
-            if (resp.error) {
-              setError(`Вход не выполнен: ${resp.error}`)
-              return
-            }
-            if (!google.accounts.oauth2.hasGrantedAllScopes(resp, FILE_SCOPE)) {
-              setError('Нужно разрешить доступ к файлам, которые вы выберете в приложении: без него оно не работает')
-              return
-            }
-            let mail: string | undefined
-            try {
-              const r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                headers: { Authorization: `Bearer ${resp.access_token}` },
-              })
-              mail = ((await r.json()) as { email?: string }).email
-            } catch { /* не критично */ }
-            const exp = Date.now() + (Number(resp.expires_in) - 60) * 1000
-            writeStored({ token: resp.access_token, exp, email: mail, scope: SCOPES })
-            setEmail(mail ?? null)
-            setError(null)
-            currentToken = resp.access_token
-            setToken(resp.access_token)
-            setSession(true)
-          },
-          error_callback: (err) => {
-            if (err.type !== 'popup_closed') setError(`Не удалось открыть окно входа (${err.type})`)
-          },
-        })
+        clientRef.current = config.authUrl ? viaWorker() : direct()
         setReady(true)
       })
       .catch((e: Error) => {
@@ -131,12 +241,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Токен живёт ~1 час: по истечении сбрасываем его, данные остаются на экране
   useEffect(() => {
-    if (!token) return
+    if (!session) return
     const s = readStored()
+    if (!token) {
+      if (s?.sealed) void renew()
+      return
+    }
     if (!s) return
-    const t = window.setTimeout(expire, Math.max(0, s.exp - Date.now()))
-    return () => window.clearTimeout(t)
-  }, [token, expire])
+    const left = s.exp - Date.now()
+    const timers = [window.setTimeout(() => { if (currentToken === token) markExpired() }, Math.max(0, left))]
+    if (s.sealed && config.authUrl) timers.push(window.setTimeout(() => void renew(), Math.max(0, left - RENEW_AHEAD)))
+    return () => timers.forEach((t) => window.clearTimeout(t))
+  }, [token, session])
+
+  useEffect(() => {
+    const onOnline = () => { if (!currentToken && readStored()?.sealed) void renew() }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [])
 
   const signIn = useCallback(() => {
     if (!clientRef.current) {
@@ -144,16 +266,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return
     }
     setError(null)
-    clientRef.current.requestAccessToken({ prompt: '' })
+    clientRef.current.start()
   }, [])
 
   const signOut = useCallback(() => {
-    if (currentToken && window.google?.accounts?.oauth2) {
-      google.accounts.oauth2.revoke(currentToken, () => {})
-    }
+    const s = readStored()
+    if (s?.sealed && config.authUrl) void workerPost('/revoke', { sealed: s.sealed }).catch(() => {})
+    else if (currentToken && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(currentToken, () => {})
     writeStored(null)
-    currentToken = null
-    setToken(null)
+    publish(null)
     setSession(false)
     setEmail(null)
   }, [setSession])

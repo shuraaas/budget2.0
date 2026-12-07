@@ -3,6 +3,7 @@ export const config = {
   apiKey: (import.meta.env.VITE_GOOGLE_API_KEY as string | undefined) ?? '',
   appId: (import.meta.env.VITE_GOOGLE_APP_ID as string | undefined) ?? '',
   author: (import.meta.env.VITE_AUTHOR as string | undefined) ?? '',
+  authUrl: ((import.meta.env.VITE_AUTH_URL as string | undefined) ?? '').replace(/\/+$/, ''),
 }
 
 export const isConfigured = () =>

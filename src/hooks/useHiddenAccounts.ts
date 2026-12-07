@@ -1,46 +1,28 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
-import { hiddenKey, parseHidden, withHidden } from '@/lib/hidden'
+import { useCallback, useMemo } from 'react'
+import { withHidden } from '@/lib/hidden'
 import { useSpreadsheet } from '@/lib/spreadsheet'
+import { settingsStore, useSettings } from '@/hooks/useSettings'
 
-const listeners = new Set<() => void>()
-
-function subscribe(fn: () => void) {
-  listeners.add(fn)
-  window.addEventListener('storage', fn)
-  return () => {
-    listeners.delete(fn)
-    window.removeEventListener('storage', fn)
-  }
-}
-
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
-function write(key: string, names: string[]): boolean {
-  try {
-    if (names.length) localStorage.setItem(key, JSON.stringify(names))
-    else localStorage.removeItem(key)
-    return true
-  } catch {
-    return false
-  }
-}
+const EMPTY: string[] = []
 
 export function useHiddenAccounts() {
   const { sheet } = useSpreadsheet()
-  const key = sheet ? hiddenKey(sheet.id) : null
-  const raw = useSyncExternalStore(subscribe, () => (key ? read(key) : null))
-  const hidden = useMemo(() => new Set(parseHidden(raw)), [raw])
+  const id = sheet?.id ?? null
+  const list = useSettings().hidden[id ?? ''] ?? EMPTY
+  const hidden = useMemo(() => new Set(list), [list])
 
   const setHidden = useCallback((name: string, hide: boolean) => {
-    if (!key) return
-    if (write(key, withHidden(parseHidden(read(key)), name, hide))) listeners.forEach((fn) => fn())
-  }, [key])
+    if (!id) return
+    settingsStore.update((s) => {
+      const prev = s.hidden[id] ?? []
+      const next = withHidden(prev, name, hide)
+      if (next.length === prev.length && next.every((n, i) => n === prev[i])) return s
+      const all = { ...s.hidden }
+      if (next.length) all[id] = next
+      else delete all[id]
+      return { ...s, hidden: all }
+    })
+  }, [id])
 
   return { hidden, setHidden }
 }

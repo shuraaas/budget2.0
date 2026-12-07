@@ -4,6 +4,7 @@ import { useAuth } from '@/lib/auth'
 import { useSpreadsheet } from '@/lib/spreadsheet'
 import { cn } from '@/lib/utils'
 import { useOutboxSync } from '@/hooks/useOutbox'
+import { useSettingsSync } from '@/hooks/useSettings'
 import { LoginScreen } from '@/components/LoginScreen'
 import { SpreadsheetScreen } from '@/components/SpreadsheetScreen'
 import { AccountsPage } from '@/components/AccountsPage'
@@ -28,6 +29,7 @@ export default function App() {
   const [addOpen, setAddOpen] = useState(false)
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>({ kind: 'all', account: 'all', month: 'all', search: '' })
   useOutboxSync()
+  useSettingsSync()
 
   if (!session || (!sheet && !token)) return <LoginScreen />
   if (!sheet) return <SpreadsheetScreen />

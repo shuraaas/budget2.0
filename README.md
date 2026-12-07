@@ -3,8 +3,9 @@
 React + Vite + TypeScript + Tailwind CSS v4 + shadcn/ui + TanStack Query + Recharts.
 
 Работает напрямую с вашей Google Таблицей (тот же формат, что у бота МОбс): вход через Google,
-запросы идут из браузера в Google Sheets API, своего сервера нет. Таблицу видит только тот,
-у кого есть к ней доступ в Google.
+запросы идут из браузера в Google Sheets API. Единственная серверная часть — маленький воркер
+Cloudflare для продления входа (папка `worker/`), он не видит ни таблицу, ни данные. Таблицу видит
+только тот, у кого есть к ней доступ в Google.
 
 ## Что умеет
 
@@ -33,10 +34,13 @@ React + Vite + TypeScript + Tailwind CSS v4 + shadcn/ui + TanStack Query + Recha
 4. **Credentials → Create credentials → OAuth client ID → Web application.**
    Authorized JavaScript origins: `http://localhost:5173`. Скопируйте Client ID.
 
-5. **Data Access → Add or remove scopes**: `.../auth/drive.file`, `openid`, `.../auth/userinfo.email`.
+5. **Data Access → Add or remove scopes**: `.../auth/drive.file`, `.../auth/drive.appdata`, `openid`,
+   `.../auth/userinfo.email`.
 6. **Credentials → Create credentials → API key**: API restrictions — Google Picker API,
    Application restrictions — Websites, `http://localhost:5173/*`. Скопируйте ключ.
 7. Номер проекта (Project number) — на главной странице консоли, карточка Project info.
+8. Для продления входа нужен Client secret того же OAuth-клиента (Credentials → ваш клиент).
+   Его не вписывают в `.env.local`: он нужен только воркеру, см. раздел 3.
 
 Если раньше создавали ключ для `http://localhost:8000` — просто добавьте в него ещё и `http://localhost:5173`.
 
@@ -53,7 +57,37 @@ npm run dev                  # http://localhost:5173
 
 Другие команды: `npm run build` — сборка в `dist/`, `npm test` — тесты расчётов.
 
-## 3. На iPhone
+## 3. Продление входа (воркер)
+
+Без воркера токен Google живёт около часа, потом нужно нажать «Войти». Воркер хранит у себя
+только Client secret и обменивает код входа на refresh-токен. Refresh-токен он шифрует своим
+ключом и отдаёт браузеру, сам ничего не хранит. Браузер хранит только зашифрованную строку.
+
+Локально:
+
+```bash
+cp worker/.dev.vars.example worker/.dev.vars   # впишите Client ID, Client secret и SEAL_KEY
+cd worker && npx wrangler dev                  # http://localhost:8787
+```
+
+В `.env.local` приложения: `VITE_AUTH_URL=http://localhost:8787`. Пустое значение — вход без
+продления, как раньше.
+
+В Cloudflare (бесплатный план):
+
+```bash
+cd worker
+npx wrangler secret put GOOGLE_CLIENT_ID
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+npx wrangler secret put SEAL_KEY
+npx wrangler deploy
+```
+
+В `worker/wrangler.toml` в `ALLOWED_ORIGINS` перечислите через запятую адреса сайта, с которых
+разрешён вход. В `VITE_AUTH_URL` сайта впишите адрес воркера (`https://budget-auth.<аккаунт>.workers.dev`).
+Если сменить SEAL_KEY, все устройства один раз войдут заново.
+
+## 4. На iPhone
 
 Для iPhone сайт должен открываться по https. Самый простой путь — Vercel, Netlify или
 Cloudflare Pages (бесплатно): загрузите проект, укажите переменные из `.env.local`,
@@ -63,9 +97,13 @@ Cloudflare Pages (бесплатно): загрузите проект, укаж
 ## Важно
 
 - Приложение видит только таблицу, которую вы выбрали в нём (доступ `drive.file`). Сменить таблицу: шестерёнка → «Сменить».
-- Выбранная таблица запоминается в браузере. На другом устройстве её нужно выбрать один раз заново.
-- Токен Google живёт около часа, потом нужно нажать «Войти» ещё раз.
+- Выбранная таблица и скрытые счета хранятся в скрытой папке приложения на Google Диске
+  (доступ `drive.appdata`): их не видно в Диске, таблица не меняется, на новом устройстве они
+  подтянутся после входа.
+- С воркером вход продлевается сам. Без него токен живёт около часа, потом нужно нажать «Войти».
+- Без сети приложение показывает последние данные, новые записи уходят в таблицу, когда появится связь.
 - Client ID, API key и номер проекта не секретные: API key ограничен адресами сайта и Picker API.
+  Client secret и SEAL_KEY секретные: только в `worker/.dev.vars` (не коммитится) и в секретах Cloudflare.
 - Если параллельно работает бот МОбс, он пишет в свою таблицу. Чтобы видеть одно и то же,
   выберите в приложении ту же таблицу, что у бота.
 
@@ -75,8 +113,12 @@ Cloudflare Pages (бесплатно): загрузите проект, укаж
 src/
   lib/budget.ts      модель данных и все расчёты (чистые функции, покрыты тестами)
   lib/sheets.ts      клиент Google Sheets API
-  lib/auth.tsx       вход через Google (Google Identity Services)
+  lib/auth.tsx       вход через Google (Google Identity Services) и продление через воркер
+  lib/settings.ts    настройки: выбранная таблица и скрытые счета, синхронизация с Drive
+  lib/drive.ts       файл настроек в скрытой папке приложения на Google Диске
+  lib/outbox.ts      очередь записей, сделанных без сети
   hooks/useBudget.ts загрузка данных и операции записи (TanStack Query)
   components/        экраны: Счета, История, Сводка, формы добавления
   components/ui/     компоненты shadcn/ui
+worker/              Cloudflare Worker: обмен кода входа и продление токена
 ```

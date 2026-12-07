@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendRows, setAuthHandlers, setSpreadsheetId } from './sheets'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AuthError, NetworkError, appendRows, googleApi, setAuthHandlers, setSpreadsheetId } from './sheets'
 
 function mockFetch(usedRows: number, updatedRange: string) {
   const calls: { url: string; init?: RequestInit }[] = []
@@ -14,9 +14,53 @@ function mockFetch(usedRows: number, updatedRange: string) {
   return calls
 }
 
+describe('googleApi', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const respond = (...statuses: number[]) => {
+    const auth: string[] = []
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      auth.push(new Headers(init?.headers).get('Authorization') ?? '')
+      return new Response(JSON.stringify({ ok: true }), { status: statuses.shift() ?? 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return { auth, fetchMock }
+  }
+
+  it('renews the token after 401 and repeats the request once', async () => {
+    const renew = vi.fn(async () => 'fresh')
+    setAuthHandlers(async () => 'old', renew)
+    const { auth } = respond(401, 200)
+    expect(await googleApi('https://example.com/x')).toEqual({ ok: true })
+    expect(auth).toEqual(['Bearer old', 'Bearer fresh'])
+    expect(renew).toHaveBeenCalledTimes(1)
+  })
+
+  it('needs sign-in when renewal fails', async () => {
+    setAuthHandlers(async () => 'old', async () => null)
+    respond(401)
+    await expect(googleApi('https://example.com/x')).rejects.toBeInstanceOf(AuthError)
+  })
+
+  it('needs sign-in when there is no token at all', async () => {
+    setAuthHandlers(async () => null, async () => null)
+    const { fetchMock } = respond(200)
+    await expect(googleApi('https://example.com/x')).rejects.toBeInstanceOf(AuthError)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('reports a network failure separately', async () => {
+    setAuthHandlers(async () => 't', async () => null)
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await expect(googleApi('https://example.com/x')).rejects.toBeInstanceOf(NetworkError)
+  })
+})
+
 describe('appendRows', () => {
-  setAuthHandlers(() => 'token', () => {})
-  setSpreadsheetId('sheet-id')
+  beforeEach(() => {
+    setAuthHandlers(async () => 'token', async () => null)
+    setSpreadsheetId('sheet-id')
+  })
 
   afterEach(() => vi.unstubAllGlobals())
 

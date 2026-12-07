@@ -10,15 +10,15 @@ const BASE = 'https://sheets.googleapis.com/v4/spreadsheets'
 export class AuthError extends Error {}
 export class NetworkError extends Error {}
 
-type TokenGetter = () => string | null
-let getToken: TokenGetter = () => null
-let onUnauthorized: () => void = () => {}
+type TokenSource = () => Promise<string | null>
+let getToken: TokenSource = async () => null
+let renewToken: TokenSource = async () => null
 
 let spreadsheetId = ''
 
-export function setAuthHandlers(token: TokenGetter, unauthorized: () => void) {
+export function setAuthHandlers(token: TokenSource, renew: TokenSource) {
   getToken = token
-  onUnauthorized = unauthorized
+  renewToken = renew
 }
 
 export function setSpreadsheetId(id: string) {
@@ -26,32 +26,41 @@ export function setSpreadsheetId(id: string) {
   spreadsheetId = id
 }
 
-async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const token = getToken()
-  if (!token) throw new AuthError('Нужно войти')
-  let res: Response
+async function send(url: string, init: RequestInit, token: string): Promise<Response> {
   try {
-    res = await fetch(url, {
+    return await fetch(url, {
       ...init,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...init.headers },
     })
   } catch {
     throw new NetworkError('Нет связи с Google')
   }
+}
+
+async function call<T>(url: string, init: RequestInit, sheetHint: boolean): Promise<T> {
+  const token = await getToken()
+  if (!token) throw new AuthError('Нужно войти')
+  let res = await send(url, init, token)
   if (res.status === 401) {
-    onUnauthorized()
-    throw new AuthError('Сессия истекла, войдите снова')
+    const fresh = await renewToken()
+    if (!fresh) throw new AuthError('Сессия истекла, войдите снова')
+    res = await send(url, init, fresh)
+    if (res.status === 401) throw new AuthError('Сессия истекла, войдите снова')
   }
   if (!res.ok) {
     let msg = `Ошибка ${res.status}`
     try {
       msg = ((await res.json()) as { error?: { message?: string } }).error?.message ?? msg
     } catch { /* пусто */ }
-    if (res.status === 403 || res.status === 404) msg = `Нет доступа к таблице. Выберите её заново в настройках. ${msg}`
+    if (sheetHint && (res.status === 403 || res.status === 404)) msg = `Нет доступа к таблице. Выберите её заново в настройках. ${msg}`
     throw new Error(msg)
   }
   return res.json() as Promise<T>
 }
+
+const api = <T>(url: string, init: RequestInit = {}) => call<T>(url, init, true)
+
+export const googleApi = <T>(url: string, init: RequestInit = {}) => call<T>(url, init, false)
 
 function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!spreadsheetId) throw new Error('Таблица не выбрана')

@@ -1,0 +1,11 @@
+# Скопируйте в worker/.dev.vars (файл не попадает в git) и заполните.
+
+# Тот же Client ID, что VITE_GOOGLE_CLIENT_ID в .env.local
+GOOGLE_CLIENT_ID=1234567890-xxxxxxxx.apps.googleusercontent.com
+
+# Client secret того же OAuth-клиента: Google Cloud Console → Credentials → ваш Web client
+GOOGLE_CLIENT_SECRET=
+
+# Ключ шифрования refresh-токенов, 32 байта в base64:
+# node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+SEAL_KEY=

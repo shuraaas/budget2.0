@@ -1,0 +1,6 @@
+name = "budget-auth"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "http://localhost:5173"

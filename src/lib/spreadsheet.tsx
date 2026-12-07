@@ -1,32 +1,16 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from './auth'
 import { SHEETS } from './config'
 import { type PickedFile, pickSpreadsheet } from './picker'
 import { inspectSpreadsheet, setSpreadsheetId } from './sheets'
+import { settingsStore } from '@/hooks/useSettings'
 
-const STORAGE_KEY = 'budget.spreadsheet'
+const current = () => settingsStore.get().spreadsheet
 
-function readStored(): PickedFile | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    const s = JSON.parse(raw) as PickedFile
-    return typeof s.id === 'string' && s.id ? s : null
-  } catch {
-    return null
-  }
-}
-
-function writeStored(s: PickedFile | null) {
-  try {
-    if (s) localStorage.setItem(STORAGE_KEY, JSON.stringify(s))
-    else localStorage.removeItem(STORAGE_KEY)
-  } catch { /* приватный режим */ }
-}
-
-setSpreadsheetId(readStored()?.id ?? '')
+setSpreadsheetId(current()?.id ?? '')
+settingsStore.subscribe(() => setSpreadsheetId(current()?.id ?? ''))
 
 interface SpreadsheetState {
   sheet: PickedFile | null
@@ -40,7 +24,7 @@ const SpreadsheetContext = createContext<SpreadsheetState | null>(null)
 export function SpreadsheetProvider({ children }: { children: ReactNode }) {
   const { token } = useAuth()
   const qc = useQueryClient()
-  const [sheet, setSheet] = useState<PickedFile | null>(readStored)
+  const sheet = useSyncExternalStore(settingsStore.subscribe, current)
   const [choosing, setChoosing] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -58,10 +42,8 @@ export function SpreadsheetProvider({ children }: { children: ReactNode }) {
         return msg
       }
       const next = { id: picked.id, name: info.title }
-      writeStored(next)
-      setSpreadsheetId(next.id)
       qc.removeQueries({ queryKey: ['budget'] })
-      setSheet(next)
+      settingsStore.update((s) => ({ ...s, spreadsheet: next }))
       return null
     } catch (e) {
       const msg = (e as Error).message

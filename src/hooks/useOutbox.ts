@@ -8,6 +8,7 @@ import { persister } from '@/lib/persist'
 import { appendRows, readStampColumns } from '@/lib/sheets'
 import { useSpreadsheet } from '@/lib/spreadsheet'
 import { deleteTxs } from '@/lib/txWrites'
+import { resetSettings } from '@/hooks/useSettings'
 
 export const BUDGET_KEY = ['budget']
 
@@ -138,6 +139,7 @@ export function useSignOut() {
     await outbox.clear()
     qc.clear()
     await persister.removeClient()
+    resetSettings()
     signOut()
   }
 }
