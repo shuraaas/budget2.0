@@ -87,12 +87,31 @@ npx wrangler deploy
 разрешён вход. В `VITE_AUTH_URL` сайта впишите адрес воркера (`https://budget-auth.<аккаунт>.workers.dev`).
 Если сменить SEAL_KEY, все устройства один раз войдут заново.
 
-## 4. На iPhone
+## 4. Публикация на GitHub Pages
 
-Для iPhone сайт должен открываться по https. Самый простой путь — Vercel, Netlify или
-Cloudflare Pages (бесплатно): загрузите проект, укажите переменные из `.env.local`,
-а адрес сайта добавьте в Authorized JavaScript origins. Затем в Safari:
-«Поделиться» → «На экран Домой».
+Сборку и выкладку делает `.github/workflows/pages.yml` при каждом push в `main`, вручную —
+Actions → Pages → Run workflow. Сайт открывается по адресу `https://<логин>.github.io/<репозиторий>/`.
+
+1. Создайте репозиторий на GitHub и запушьте в него код. На бесплатном плане Pages работает
+   только для публичного репозитория.
+2. Settings → Pages → Source: **GitHub Actions**.
+3. Settings → Secrets and variables → Actions → вкладка Variables: заведите `VITE_GOOGLE_CLIENT_ID`,
+   `VITE_GOOGLE_API_KEY`, `VITE_GOOGLE_APP_ID`, `VITE_AUTHOR` и `VITE_AUTH_URL` с теми же
+   значениями, что в `.env.local`. `VITE_AUTH_URL` — адрес задеплоенного воркера, не `localhost`.
+4. Google Cloud Console:
+   - OAuth-клиент → Authorized JavaScript origins: `https://<логин>.github.io` (без пути);
+   - API key → Website restrictions: `https://<логин>.github.io/*`.
+5. Воркер: добавьте `https://<логин>.github.io` в `ALLOWED_ORIGINS` в `worker/wrangler.toml`
+   и выполните `npx wrangler deploy`.
+
+Путь сайта берётся из имени репозитория. Для репозитория `<логин>.github.io` сайт живёт в корне.
+Локально собрать с тем же путём: `BASE_PATH=/budget2.0/ npm run build`. В Git Bash добавьте
+`MSYS_NO_PATHCONV=1` перед командой, иначе путь превратится в путь Windows.
+
+## 5. На iPhone
+
+Для iPhone сайт должен открываться по https, например с GitHub Pages (раздел 4). Откройте его
+в Safari: «Поделиться» → «На экран Домой».
 
 ## Важно
 
