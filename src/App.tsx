@@ -10,6 +10,7 @@ import { SpreadsheetScreen } from '@/components/SpreadsheetScreen'
 import { AccountsPage } from '@/components/AccountsPage'
 import { HistoryPage, type HistoryFilter } from '@/components/HistoryPage'
 import { AddSheet } from '@/components/AddSheet'
+import { PullToRefresh } from '@/components/PullToRefresh'
 
 // Графики (recharts) грузим только при открытии «Сводки»
 const SummaryPage = lazy(() => import('@/components/SummaryPage').then((m) => ({ default: m.SummaryPage })))
@@ -41,6 +42,7 @@ export default function App() {
 
   return (
     <div className="mx-auto min-h-dvh max-w-lg">
+      <PullToRefresh />
       <main className="px-4 pb-[calc(env(safe-area-inset-bottom)+6.5rem)]">
         {tab === 'accounts' && <AccountsPage onOpenAccount={openAccount} />}
         {tab === 'history' && <HistoryPage filter={historyFilter} onFilterChange={setHistoryFilter} />}
