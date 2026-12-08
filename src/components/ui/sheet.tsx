@@ -10,11 +10,109 @@ const Sheet = DialogPrimitive.Root
 const SheetTrigger = DialogPrimitive.Trigger
 const SheetClose = DialogPrimitive.Close
 
-function SheetContent({ className, children, ...props }: React.ComponentProps<typeof DialogPrimitive.Content>) {
+function useSwipeToClose(node: HTMLDivElement | null, closeRef: React.RefObject<HTMLButtonElement | null>) {
+  React.useEffect(() => {
+    if (!node) return
+    const el = node
+    const mobile = window.matchMedia('(max-width: 639.98px)')
+    let state: 'idle' | 'pending' | 'drag' = 'idle'
+    let fromHandle = false
+    let startX = 0
+    let startY = 0
+    let lastY = 0
+    let lastT = 0
+    let speed = 0
+    let offset = 0
+
+    const place = (y: number, animate: boolean) => {
+      el.style.transition = animate ? 'transform 200ms ease-out' : 'none'
+      el.style.transform = y > 0 ? `translate3d(0, ${y}px, 0)` : ''
+    }
+
+    const onStart = (e: TouchEvent) => {
+      state = 'idle'
+      if (!mobile.matches || e.touches.length !== 1) return
+      const t = e.touches[0]
+      fromHandle = !!(e.target as Element | null)?.closest?.('[data-sheet-handle]')
+      if (!fromHandle && el.scrollTop > 0) return
+      startX = t.clientX
+      startY = lastY = t.clientY
+      lastT = e.timeStamp
+      speed = 0
+      offset = 0
+      state = 'pending'
+    }
+
+    const onMove = (e: TouchEvent) => {
+      if (state === 'idle') return
+      const t = e.touches[0]
+      const dx = t.clientX - startX
+      const dy = t.clientY - startY
+      if (state === 'pending') {
+        if (dy < 0 || (Math.abs(dx) > 10 && Math.abs(dx) > dy) || (!fromHandle && el.scrollTop > 0)) {
+          state = 'idle'
+          return
+        }
+        if (e.cancelable) e.preventDefault()
+        if (dy < 8) return
+        state = 'drag'
+        startY = lastY = t.clientY
+        lastT = e.timeStamp
+      }
+      if (e.cancelable) e.preventDefault()
+      offset = Math.max(0, t.clientY - startY)
+      const dt = e.timeStamp - lastT
+      if (dt > 0) speed = (t.clientY - lastY) / dt
+      lastY = t.clientY
+      lastT = e.timeStamp
+      place(offset, false)
+    }
+
+    const onEnd = () => {
+      const dragged = state === 'drag'
+      state = 'idle'
+      if (!dragged) return
+      if (offset > el.offsetHeight * 0.25 || (speed > 0.5 && offset > 24)) {
+        el.style.transition = ''
+        closeRef.current?.click()
+        requestAnimationFrame(() => {
+          if (el.isConnected && el.dataset.state === 'open') place(0, true)
+        })
+      } else {
+        place(0, true)
+      }
+    }
+
+    el.addEventListener('touchstart', onStart, { passive: true })
+    el.addEventListener('touchmove', onMove, { passive: false })
+    el.addEventListener('touchend', onEnd)
+    el.addEventListener('touchcancel', onEnd)
+    return () => {
+      el.removeEventListener('touchstart', onStart)
+      el.removeEventListener('touchmove', onMove)
+      el.removeEventListener('touchend', onEnd)
+      el.removeEventListener('touchcancel', onEnd)
+    }
+  }, [node, closeRef])
+}
+
+function SheetContent({ className, children, ref, ...props }: React.ComponentProps<typeof DialogPrimitive.Content>) {
+  const [node, setNode] = React.useState<HTMLDivElement | null>(null)
+  const closeRef = React.useRef<HTMLButtonElement>(null)
+  useSwipeToClose(node, closeRef)
+  const setRef = React.useCallback(
+    (n: HTMLDivElement | null) => {
+      setNode(n)
+      if (typeof ref === 'function') ref(n)
+      else if (ref) ref.current = n
+    },
+    [ref],
+  )
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50" />
       <DialogPrimitive.Content
+        ref={setRef}
         data-slot="sheet-content"
         className={cn(
           'bg-background fixed z-50 flex flex-col gap-4 shadow-lg outline-none',
@@ -27,9 +125,11 @@ function SheetContent({ className, children, ...props }: React.ComponentProps<ty
         )}
         {...props}
       >
-        <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-muted sm:hidden" />
+        <div data-sheet-handle className="-mb-2 flex shrink-0 touch-none justify-center pt-2 pb-2 sm:hidden">
+          <div className="h-1.5 w-10 rounded-full bg-muted" />
+        </div>
         {children}
-        <DialogPrimitive.Close className="absolute top-3 right-3 rounded-full p-2 opacity-70 transition-opacity hover:opacity-100 focus:outline-hidden">
+        <DialogPrimitive.Close ref={closeRef} className="absolute top-3 right-3 rounded-full p-2 opacity-70 transition-opacity hover:opacity-100 focus:outline-hidden">
           <XIcon className="size-5" />
           <span className="sr-only">Закрыть</span>
         </DialogPrimitive.Close>
