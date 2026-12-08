@@ -27,6 +27,8 @@ export function HistoryPage({ filter, onFilterChange }: { filter: HistoryFilter;
   const { hidden } = useHiddenAccounts()
   const [limit, setLimit] = useState(PAGE)
   const [selected, setSelected] = useState<HistoryItem | null>(null)
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [opens, setOpens] = useState(0)
   const set = (p: Partial<HistoryFilter>) => { setLimit(PAGE); onFilterChange({ ...filter, ...p }) }
 
   const months = useMemo(() => {
@@ -138,7 +140,7 @@ export function HistoryPage({ filter, onFilterChange }: { filter: HistoryFilter;
                 {g.spent.map(([cur, v]) => <Amount key={cur} value={-v} currency={cur} className="ml-2" />)}
               </h3>
               <div className="bg-card overflow-hidden rounded-xl border">
-                {g.items.map((it) => <HistoryRow key={it.key} item={it} onClick={() => setSelected(it)} />)}
+                {g.items.map((it) => <HistoryRow key={it.key} item={it} onClick={() => { setSelected(it); setOpens((n) => n + 1); setSheetOpen(true) }} />)}
               </div>
             </section>
           ))}
@@ -150,7 +152,7 @@ export function HistoryPage({ filter, onFilterChange }: { filter: HistoryFilter;
           )}
         </div>
       )}
-      <TxSheet key={selected?.key ?? 'none'} item={selected} onClose={() => setSelected(null)} />
+      <TxSheet key={opens} item={selected} open={sheetOpen} onClose={() => setSheetOpen(false)} />
     </>
   )
 }

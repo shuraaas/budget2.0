@@ -14,7 +14,7 @@ import { Amount } from '@/components/common'
 import { TxForm } from '@/components/TxForm'
 
 /** Карточка операции: просмотр, изменение, удаление */
-export function TxSheet({ item, onClose }: { item: HistoryItem | null; onClose: () => void }) {
+export function TxSheet({ item, open, onClose }: { item: HistoryItem | null; open: boolean; onClose: () => void }) {
   const { budget } = useBudget()
   const { updateTx, removeItem } = useBudgetMutations()
   const canWrite = useCanWrite()
@@ -48,7 +48,7 @@ export function TxSheet({ item, onClose }: { item: HistoryItem | null; onClose: 
 
   return (
     <>
-      <Sheet open={!!item} onOpenChange={(o) => !o && onClose()}>
+      <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
         <SheetContent className="overflow-y-auto">
           <SheetHeader>
             <SheetTitle>{editing ? `Изменить: ${title.toLowerCase()}` : title}</SheetTitle>
