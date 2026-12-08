@@ -110,6 +110,7 @@
 
 .pt-safe { padding-top: env(safe-area-inset-top); }
 .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+:root { --vb-shift: min(var(--vb, 0px), env(safe-area-inset-bottom)); }
 .tabular { font-variant-numeric: tabular-nums; }
 @layer components {
   .cat-icon {

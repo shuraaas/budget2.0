@@ -150,7 +150,7 @@ function SheetContent({ className, children, ref, ...props }: React.ComponentPro
           'bg-background fixed z-50 flex flex-col gap-4 shadow-lg outline-none transition-none',
           'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=open]:duration-300',
           // мобильный: снизу
-          'inset-x-0 bottom-[calc(var(--sheet-bottom,0px)-var(--vb,0px))] max-h-[calc(var(--sheet-vh,100dvh)*0.92)] rounded-t-2xl border-t pb-[max(env(safe-area-inset-bottom),1rem)] data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
+          'inset-x-0 bottom-[max(calc(var(--sheet-bottom,0px)-var(--vb,0px)),calc(var(--vb-shift,0px)*-1))] max-h-[calc(var(--sheet-vh,100dvh)*0.92)] rounded-t-2xl border-t pb-[max(env(safe-area-inset-bottom),1rem)] data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
           // десктоп: по центру
           'sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:pb-6 sm:data-[state=closed]:slide-out-to-bottom-0 sm:data-[state=open]:slide-in-from-bottom-0 sm:data-[state=open]:zoom-in-95',
           className,
