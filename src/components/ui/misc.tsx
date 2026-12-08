@@ -41,6 +41,8 @@ function Toaster(props: ToasterProps) {
       position="top-center"
       theme="system"
       className="toaster group"
+      offset={{ top: 'calc(env(safe-area-inset-top) + 24px)' }}
+      mobileOffset={{ top: 'calc(env(safe-area-inset-top) + 8px)' }}
       style={{ '--normal-bg': 'var(--popover)', '--normal-text': 'var(--popover-foreground)', '--normal-border': 'var(--border)' } as React.CSSProperties}
       {...props}
     />
