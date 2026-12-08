@@ -43,7 +43,10 @@ export default function App() {
   return (
     <div className="mx-auto min-h-dvh max-w-lg">
       <PullToRefresh />
-      <main className="px-4 pb-[calc(env(safe-area-inset-bottom)+6.5rem)]">
+      <main
+        key={tab}
+        className="animate-in fade-in-0 slide-in-from-bottom-2 px-4 pb-[calc(env(safe-area-inset-bottom)+6.5rem)] duration-250 ease-out motion-reduce:animate-none"
+      >
         {tab === 'accounts' && <AccountsPage onOpenAccount={openAccount} />}
         {tab === 'history' && <HistoryPage filter={historyFilter} onFilterChange={setHistoryFilter} />}
         {tab === 'summary' && <Suspense fallback={null}><SummaryPage /></Suspense>}
