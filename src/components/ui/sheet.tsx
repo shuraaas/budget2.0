@@ -5,6 +5,7 @@ import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { XIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { viewportGap } from '@/lib/viewportGap'
 
 const Sheet = DialogPrimitive.Root
 const SheetTrigger = DialogPrimitive.Trigger
@@ -108,18 +109,20 @@ function useFitVisualViewport(node: HTMLDivElement | null) {
         el.style.removeProperty('--sheet-vh')
         return
       }
-      const bottom = Math.max(0, window.innerHeight - vv.height - vv.offsetTop)
-      el.style.setProperty('--sheet-bottom', `${Math.round(bottom)}px`)
+      const bottom = Math.round(window.innerHeight - vv.height - vv.offsetTop)
+      el.style.setProperty('--sheet-bottom', `${bottom > 0 ? bottom + viewportGap() : 0}px`)
       el.style.setProperty('--sheet-vh', `${Math.round(vv.height)}px`)
     }
     update()
     vv.addEventListener('resize', update)
     vv.addEventListener('scroll', update)
     mobile.addEventListener('change', update)
+    window.addEventListener('viewportgap', update)
     return () => {
       vv.removeEventListener('resize', update)
       vv.removeEventListener('scroll', update)
       mobile.removeEventListener('change', update)
+      window.removeEventListener('viewportgap', update)
     }
   }, [node])
 }
@@ -147,7 +150,7 @@ function SheetContent({ className, children, ref, ...props }: React.ComponentPro
           'bg-background fixed z-50 flex flex-col gap-4 shadow-lg outline-none transition-none',
           'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=open]:duration-300',
           // мобильный: снизу
-          'inset-x-0 bottom-[var(--sheet-bottom,0px)] max-h-[calc(var(--sheet-vh,100dvh)*0.92)] rounded-t-2xl border-t pb-[max(env(safe-area-inset-bottom),1rem)] data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
+          'inset-x-0 bottom-[calc(var(--sheet-bottom,0px)-var(--vb,0px))] max-h-[calc(var(--sheet-vh,100dvh)*0.92)] rounded-t-2xl border-t pb-[max(env(safe-area-inset-bottom),1rem)] data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
           // десктоп: по центру
           'sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:pb-6 sm:data-[state=closed]:slide-out-to-bottom-0 sm:data-[state=open]:slide-in-from-bottom-0 sm:data-[state=open]:zoom-in-95',
           className,

@@ -52,7 +52,7 @@ export default function App() {
         {tab === 'summary' && <Suspense fallback={null}><SummaryPage /></Suspense>}
       </main>
 
-      <nav className="bg-background/85 pb-safe fixed inset-x-0 bottom-0 z-30 border-t backdrop-blur-md">
+      <nav className="bg-background/85 pb-safe fixed inset-x-0 bottom-[calc(var(--vb,0px)*-1)] z-30 border-t backdrop-blur-md">
         <div className="mx-auto flex max-w-lg items-center px-2">
           {TABS.map(({ id, label, icon: Icon }) => (
             <button

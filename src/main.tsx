@@ -6,9 +6,12 @@ import { AuthProvider } from '@/lib/auth'
 import { PERSIST_MAX_AGE, persister } from '@/lib/persist'
 import { SpreadsheetProvider } from '@/lib/spreadsheet'
 import { AuthError, NetworkError } from '@/lib/sheets'
+import { watchViewportGap } from '@/lib/viewportGap'
 import { Toaster } from '@/components/ui/misc'
 import App from './App'
 import './index.css'
+
+watchViewportGap()
 
 const queryClient = new QueryClient({
   defaultOptions: {
