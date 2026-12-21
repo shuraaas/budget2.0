@@ -6,6 +6,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { XIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { viewportGap } from '@/lib/viewportGap'
+import { lockPage, unlockPage } from '@/lib/pageLock'
 
 const Sheet = DialogPrimitive.Root
 const SheetTrigger = DialogPrimitive.Trigger
@@ -26,7 +27,7 @@ function useSwipeToClose(node: HTMLDivElement | null, closeRef: React.RefObject<
     let offset = 0
 
     const place = (y: number, animate: boolean) => {
-      el.style.transition = animate ? 'transform 200ms ease-out' : 'none'
+      el.style.transition = animate ? 'transform 200ms ease-out, bottom 250ms ease-out, max-height 250ms ease-out' : 'none'
       el.style.transform = y > 0 ? `translate3d(0, ${y}px, 0)` : ''
     }
 
@@ -132,6 +133,11 @@ function SheetContent({ className, children, ref, ...props }: React.ComponentPro
   const closeRef = React.useRef<HTMLButtonElement>(null)
   useSwipeToClose(node, closeRef)
   useFitVisualViewport(node)
+  React.useEffect(() => {
+    if (!node) return
+    lockPage()
+    return unlockPage
+  }, [node])
   const setRef = React.useCallback(
     (n: HTMLDivElement | null) => {
       setNode(n)
@@ -147,7 +153,7 @@ function SheetContent({ className, children, ref, ...props }: React.ComponentPro
         ref={setRef}
         data-slot="sheet-content"
         className={cn(
-          'bg-background fixed z-50 flex flex-col gap-4 shadow-lg outline-none transition-none',
+          'bg-background fixed z-50 flex flex-col gap-4 shadow-lg outline-none transition-[bottom,max-height] duration-250 ease-out',
           'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=open]:duration-300',
           // мобильный: снизу
           'inset-x-0 bottom-[max(calc(var(--sheet-bottom,0px)-var(--vb,0px)),calc(var(--vb-shift,0px)*-1))] max-h-[calc(var(--sheet-vh,100dvh)*0.92)] rounded-t-2xl border-t pb-[max(env(safe-area-inset-bottom),1rem)] data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
