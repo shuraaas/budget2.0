@@ -3,4 +3,4 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
 [vars]
-ALLOWED_ORIGINS = "http://localhost:5173"
+ALLOWED_ORIGINS = "http://localhost:5173, https://shuraaas.github.io"

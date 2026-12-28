@@ -30,7 +30,9 @@ Cloudflare для продления входа (папка `worker/`), он н�
 1. https://console.cloud.google.com → выберите проект (можно `calcium-petal-398717`).
 2. **APIs & Services → Library**: включите **Google Sheets API**, **Google Picker API** и **Google Drive API**.
 3. **OAuth consent screen** (Google Auth Platform): тип *External*, приложение «Бюджет»,
-   в **Audience → Test users** добавьте свою почту. Статус оставьте *Testing* — войти сможете только вы.
+   в **Audience → Test users** добавьте свою почту. В статусе *Testing* войти сможете только вы, но
+   продление входа Google отзывает через 7 дней. Чтобы не входить каждую неделю, после публикации
+   сайта (раздел 4) переведите приложение в *In production*.
 4. **Credentials → Create credentials → OAuth client ID → Web application.**
    Authorized JavaScript origins: `http://localhost:5173`. Скопируйте Client ID.
 
@@ -101,7 +103,11 @@ Actions → Pages → Run workflow. Сайт открывается по адр�
 4. Google Cloud Console:
    - OAuth-клиент → Authorized JavaScript origins: `https://<логин>.github.io` (без пути);
    - API key → Website restrictions: `https://<логин>.github.io/*`.
-5. Воркер: добавьте `https://<логин>.github.io` в `ALLOWED_ORIGINS` в `worker/wrangler.toml`
+5. Google Auth Platform → **Branding**: Home page `https://<логин>.github.io/<репозиторий>/`,
+   Privacy policy `https://<логин>.github.io/<репозиторий>/privacy.html`, Authorized domains
+   `<логин>.github.io`. Логотип не загружайте: с ним Google потребует проверку. Затем
+   **Audience → Publish app**.
+6. Воркер: добавьте `https://<логин>.github.io` в `ALLOWED_ORIGINS` в `worker/wrangler.toml`
    и выполните `npx wrangler deploy`.
 
 Путь сайта берётся из имени репозитория. Для репозитория `<логин>.github.io` сайт живёт в корне.
