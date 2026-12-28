@@ -142,3 +142,108 @@ test('свайп вниз закрывает окно и страница ост
   await settle(app)
   expect(await app.evaluate(() => window.scrollY)).toBe(y)
 })
+
+const KEYBOARD = 336
+const SUM = `${SHEET} input[inputmode="decimal"]`
+
+async function openTransfer(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: 'Добавить операцию' }).click()
+  await page.locator(SHEET).waitFor()
+  await page.locator(SHEET).getByRole('tab', { name: 'Перевод' }).click()
+  await settle(page)
+}
+
+test('сумма получает фокус без прокрутки и сразу в зоне над клавиатурой', async ({ app }) => {
+  await app.getByRole('button', { name: 'Добавить операцию' }).click()
+  await app.locator(SHEET).waitFor()
+  await settle(app)
+  const focuses = await app.evaluate(() => (window as unknown as { __focuses: { bottom: number; preventScroll: boolean }[] }).__focuses)
+  const h = await app.evaluate(() => window.innerHeight)
+  expect(focuses.length).toBeGreaterThan(0)
+  for (const f of focuses) {
+    expect(f.preventScroll).toBe(true)
+    expect(f.bottom).toBeLessThan(h - KEYBOARD)
+  }
+})
+
+test('поле суммы не двигается, когда клавиатура появляется и уходит', async ({ app, fake }) => {
+  await openTransfer(app)
+  await startTrack(app, SUM)
+  await fake.keyboard(KEYBOARD)
+  await settle(app)
+  await fake.keyboard(0)
+  await settle(app)
+  await expectStill(app)
+})
+
+test('кнопка остаётся над клавиатурой, даже если iOS сообщает неверное смещение экрана', async ({ app, fake }) => {
+  await openTransfer(app)
+  await fake.keyboard(KEYBOARD, 320)
+  await settle(app)
+  const h = await app.evaluate(() => window.innerHeight)
+  const box = (await app.getByRole('button', { name: 'Перевести' }).boundingBox())!
+  expect(box.y + box.height).toBeLessThanOrEqual(h - KEYBOARD)
+  expect(box.y + box.height).toBeGreaterThan(h - KEYBOARD - 40)
+})
+
+test('нижнее поле прокручивается внутри окна и видно над клавиатурой', async ({ app, fake }) => {
+  await openTransfer(app)
+  const note = app.locator(SHEET).getByPlaceholder('необязательно')
+  await note.tap()
+  await fake.keyboard(KEYBOARD)
+  await settle(app, 1000)
+  const box = (await note.boundingBox())!
+  const bar = (await app.getByRole('button', { name: 'Перевести' }).boundingBox())!
+  expect(box.y).toBeGreaterThan(0)
+  expect(box.y + box.height).toBeLessThanOrEqual(bar.y)
+})
+
+test('высота документа и шапка страницы не меняются под открытым окном', async ({ app }) => {
+  await openHistoryScrolled(app)
+  const read = () =>
+    app.evaluate(() => ({
+      height: document.documentElement.scrollHeight,
+      header: Math.round(document.querySelector('main header')!.getBoundingClientRect().top),
+    }))
+  const before = await read()
+  await app.getByRole('button', { name: 'Добавить операцию' }).click()
+  await app.locator(SHEET).waitFor()
+  await settle(app)
+  expect(await read()).toEqual(before)
+})
+
+test('после сохранения список не сдвигается, пока операция отправляется', async ({ app }) => {
+  await app.getByRole('button', { name: 'История' }).click()
+  await app.getByRole('button', { name: /запись 1 ·/ }).waitFor()
+  let sent = 0
+  await app.route('https://sheets.googleapis.com/**', async (r) => {
+    if (r.request().method() === 'GET') return r.fallback()
+    sent++
+    await new Promise((done) => setTimeout(done, 1500))
+    await r.fallback().catch(() => {})
+  })
+  await openTransfer(app)
+  await app.locator(SUM).fill('500')
+  await startTrack(app, 'main [role="tablist"]')
+  await app.getByRole('button', { name: 'Перевести' }).click()
+  await app.locator(SHEET).waitFor({ state: 'detached' })
+  await settle(app, 900)
+  expect(sent).toBeGreaterThan(0)
+  await expectStill(app)
+})
+
+test('поля «Счёт» и «Дата» одной высоты', async ({ app, browserName }) => {
+  for (const width of browserName === 'chromium' ? [390, 1280] : [390]) {
+    if (browserName === 'chromium') await app.setViewportSize({ width, height: 844 })
+    await app.getByRole('button', { name: 'Добавить операцию' }).click()
+    const sheet = app.locator(SHEET)
+    await sheet.waitFor()
+    await settle(app)
+    const account = (await sheet.getByRole('combobox').boundingBox())!
+    const date = (await sheet.getByRole('button', { name: 'Сегодня' }).boundingBox())!
+    expect(date.height).toBe(account.height)
+    expect(date.y).toBe(account.y)
+    await app.keyboard.press('Escape')
+    await sheet.waitFor({ state: 'detached' })
+  }
+})

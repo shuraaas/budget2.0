@@ -16,7 +16,7 @@ const TOP_CATEGORIES = 6
 
 export function SubmitBar({ children }: { children: React.ReactNode }) {
   return (
-    <div className="bg-background sticky bottom-0 -mx-5 mt-1 border-t px-5 pt-3 pb-[max(env(safe-area-inset-bottom),0.25rem)] sm:static sm:mx-0 sm:border-0 sm:p-0">
+    <div data-submit-bar className="bg-background sticky bottom-0 -mx-5 mt-auto border-t px-5 pt-3 pb-[max(var(--sheet-safe,env(safe-area-inset-bottom)),0.75rem)] sm:static sm:mx-0 sm:border-0 sm:p-0">
       {children}
     </div>
   )
@@ -97,7 +97,7 @@ export function TxForm({ kind, budget, initial, submitLabel, onSubmit, amount: s
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form onSubmit={submit} className="flex flex-1 flex-col gap-4">
       <div className="space-y-2">
         <SumInput
           autoFocus={!initial}

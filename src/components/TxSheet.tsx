@@ -3,6 +3,7 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { HistoryItem } from '@/lib/budget'
 import { formatDay } from '@/lib/dates'
+import { cn } from '@/lib/utils'
 import { useBudget, useBudgetMutations } from '@/hooks/useBudget'
 import { useCanWrite } from '@/hooks/useOutbox'
 import { Button } from '@/components/ui/button'
@@ -49,12 +50,12 @@ export function TxSheet({ item, open, onClose }: { item: HistoryItem | null; ope
   return (
     <>
       <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
-        <SheetContent className="overflow-y-auto">
+        <SheetContent full={editing} className={cn('overflow-y-auto', editing && 'pb-0 sm:pb-6')}>
           <SheetHeader>
             <SheetTitle>{editing ? `Изменить: ${title.toLowerCase()}` : title}</SheetTitle>
             <SheetDescription className="sr-only">Подробности операции</SheetDescription>
           </SheetHeader>
-          <div className="px-5">
+          <div className={cn('px-5', editing && 'flex flex-1 flex-col')}>
             {editing && item.type === 'tx' ? (
               <TxForm
                 kind={item.tx.kind}

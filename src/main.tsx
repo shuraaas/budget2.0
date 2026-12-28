@@ -7,11 +7,13 @@ import { PERSIST_MAX_AGE, persister } from '@/lib/persist'
 import { SpreadsheetProvider } from '@/lib/spreadsheet'
 import { AuthError, NetworkError } from '@/lib/sheets'
 import { watchViewportGap } from '@/lib/viewportGap'
+import { keepPageStillOnFocus } from '@/lib/sheetFocus'
 import { Toaster } from '@/components/ui/misc'
 import App from './App'
 import './index.css'
 
 watchViewportGap()
+keepPageStillOnFocus()
 
 const queryClient = new QueryClient({
   defaultOptions: {

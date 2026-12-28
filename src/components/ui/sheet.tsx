@@ -7,6 +7,7 @@ import { XIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { viewportGap } from '@/lib/viewportGap'
 import { lockPage, unlockPage } from '@/lib/pageLock'
+import { revealField } from '@/lib/sheetFocus'
 
 const Sheet = DialogPrimitive.Root
 const SheetTrigger = DialogPrimitive.Trigger
@@ -104,22 +105,37 @@ function useFitVisualViewport(node: HTMLDivElement | null) {
     if (!node || !vv) return
     const el = node
     const mobile = window.matchMedia('(max-width: 639.98px)')
+    let timer = 0
+    const settle = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (vv.offsetTop > 1 && vv.scale === 1) window.scrollTo({ top: window.scrollY, behavior: 'instant' })
+        revealField(el)
+      }, 300)
+    }
     const update = () => {
+      settle()
       if (!mobile.matches) {
         el.style.removeProperty('--sheet-bottom')
         el.style.removeProperty('--sheet-vh')
+        el.style.removeProperty('--sheet-safe')
         return
       }
-      const bottom = Math.round(window.innerHeight - vv.height - vv.offsetTop)
+      const bottom = Math.round(window.innerHeight - vv.height)
       el.style.setProperty('--sheet-bottom', `${bottom > 0 ? bottom + viewportGap() : 0}px`)
       el.style.setProperty('--sheet-vh', `${Math.round(vv.height)}px`)
+      if (bottom > 0) el.style.setProperty('--sheet-safe', '0px')
+      else el.style.removeProperty('--sheet-safe')
     }
     update()
     vv.addEventListener('resize', update)
     vv.addEventListener('scroll', update)
     mobile.addEventListener('change', update)
     window.addEventListener('viewportgap', update)
+    el.addEventListener('focusin', settle)
     return () => {
+      window.clearTimeout(timer)
+      el.removeEventListener('focusin', settle)
       vv.removeEventListener('resize', update)
       vv.removeEventListener('scroll', update)
       mobile.removeEventListener('change', update)
@@ -128,7 +144,7 @@ function useFitVisualViewport(node: HTMLDivElement | null) {
   }, [node])
 }
 
-function SheetContent({ className, children, ref, ...props }: React.ComponentProps<typeof DialogPrimitive.Content>) {
+function SheetContent({ className, children, ref, full = false, ...props }: React.ComponentProps<typeof DialogPrimitive.Content> & { full?: boolean }) {
   const [node, setNode] = React.useState<HTMLDivElement | null>(null)
   const closeRef = React.useRef<HTMLButtonElement>(null)
   useSwipeToClose(node, closeRef)
@@ -156,7 +172,10 @@ function SheetContent({ className, children, ref, ...props }: React.ComponentPro
           'bg-background fixed z-50 flex flex-col gap-4 shadow-lg outline-none transition-[bottom,max-height] duration-250 ease-out',
           'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=open]:duration-300',
           // мобильный: снизу
-          'inset-x-0 bottom-[max(calc(var(--sheet-bottom,0px)-var(--vb,0px)),calc(var(--vb-shift,0px)*-1))] max-h-[calc(var(--sheet-vh,100dvh)*0.92)] rounded-t-2xl border-t pb-[max(env(safe-area-inset-bottom),1rem)] data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
+          'inset-x-0 bottom-[max(calc(var(--sheet-bottom,0px)-var(--vb,0px)),calc(var(--vb-shift,0px)*-1))] rounded-t-2xl border-t pb-[max(var(--sheet-safe,env(safe-area-inset-bottom)),1rem)] data-[state=closed]:slide-out-to-bottom',
+          full
+            ? 'max-sm:top-[calc(env(safe-area-inset-top)+0.5rem)] max-sm:shadow-[0_50vh_0_0_var(--background)] data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-bottom-8'
+            : 'max-h-[calc(var(--sheet-vh,100dvh)*0.92)] data-[state=open]:slide-in-from-bottom',
           // десктоп: по центру
           'sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:pb-6 sm:data-[state=closed]:slide-out-to-bottom-0 sm:data-[state=open]:slide-in-from-bottom-0 sm:data-[state=open]:zoom-in-95',
           className,

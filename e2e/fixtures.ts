@@ -25,7 +25,7 @@ function budgetData() {
   return { accounts, categories, expenses, incomes }
 }
 
-export type Fake = { keyboard: (h: number) => Promise<void> }
+export type Fake = { keyboard: (h: number, offsetTop?: number) => Promise<void> }
 
 async function mockGoogle(page: Page) {
   const data = budgetData()
@@ -62,11 +62,12 @@ async function fakeVisualViewport(page: Page) {
   await page.addInitScript(() => {
     const target = new EventTarget()
     let kb = 0
+    let shift = 0
     const vv = Object.assign(target, {})
     const props: Record<string, () => number> = {
       width: () => window.innerWidth,
       height: () => window.innerHeight - kb,
-      offsetTop: () => 0,
+      offsetTop: () => shift,
       offsetLeft: () => 0,
       pageTop: () => window.scrollY,
       pageLeft: () => window.scrollX,
@@ -75,8 +76,9 @@ async function fakeVisualViewport(page: Page) {
     for (const [k, get] of Object.entries(props)) Object.defineProperty(vv, k, { get })
     Object.defineProperty(window, 'visualViewport', { get: () => vv })
     window.addEventListener('resize', () => vv.dispatchEvent(new Event('resize')))
-    ;(window as unknown as { __keyboard: (h: number) => void }).__keyboard = (h: number) => {
+    ;(window as unknown as { __keyboard: (h: number, offsetTop: number) => void }).__keyboard = (h, offsetTop) => {
       kb = h
+      shift = offsetTop
       vv.dispatchEvent(new Event('resize'))
     }
   })
@@ -87,6 +89,13 @@ async function recorder(page: Page) {
     const w = window as unknown as { __scrolls: number[] }
     w.__scrolls = []
     window.addEventListener('scroll', () => w.__scrolls.push(window.scrollY), { passive: true })
+    const f = window as unknown as { __focuses: { bottom: number; preventScroll: boolean }[] }
+    f.__focuses = []
+    const focus = HTMLElement.prototype.focus
+    HTMLElement.prototype.focus = function (opts?: FocusOptions) {
+      if (this.tagName === 'INPUT') f.__focuses.push({ bottom: Math.round(this.getBoundingClientRect().bottom), preventScroll: !!opts?.preventScroll })
+      focus.call(this, opts)
+    }
   })
 }
 
@@ -101,7 +110,7 @@ export const test = base.extend<{ app: Page; fake: Fake }>({
     await provide(page)
   },
   fake: async ({ app }, provide) => {
-    await provide({ keyboard: (h) => app.evaluate((x) => (window as unknown as { __keyboard: (h: number) => void }).__keyboard(x), h) })
+    await provide({ keyboard: (h, offsetTop = 0) => app.evaluate(([h, o]) => (window as unknown as { __keyboard: (h: number, o: number) => void }).__keyboard(h, o), [h, offsetTop] as const) })
   },
 })
 

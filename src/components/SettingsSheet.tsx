@@ -24,7 +24,7 @@ export function SettingsSheet({ open, onOpenChange, tab, onTabChange }: {
   }
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="overflow-y-auto">
+      <SheetContent full className="overflow-y-auto">
         <SheetHeader>
           <SheetTitle>Настройки</SheetTitle>
           <SheetDescription className="sr-only">Таблица, счета и категории</SheetDescription>

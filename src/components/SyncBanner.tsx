@@ -36,7 +36,7 @@ export function SyncBanner() {
   } else if (failed && !sending) {
     text = `Не удалось отправить: ${failed.error}`
     if (sheet) action = { label: 'Повторить', icon: RefreshCw, run: () => void sendOutbox(qc, sheet.id) }
-  } else if (n) text = `Отправляю в таблицу: ${n} ${plural(n)}…`
+  } else if (failed) text = `Отправляю в таблицу: ${n} ${plural(n)}…`
   else if (!online) text = `Нет сети${asOf}`
   else if (!token) {
     text = `Вход истёк${asOf}`

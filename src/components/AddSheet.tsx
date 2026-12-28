@@ -48,13 +48,13 @@ export function AddSheet({ open, onOpenChange }: { open: boolean; onOpenChange: 
 
   return (
     <Sheet open={open} onOpenChange={changeOpen}>
-      <SheetContent className="overflow-y-auto pb-0 sm:pb-6">
+      <SheetContent full className="overflow-y-auto pb-0 sm:pb-6">
         <SheetHeader>
           <SheetTitle>Новая операция</SheetTitle>
           <SheetDescription className="sr-only">Добавить расход, доход, перевод или комиссию</SheetDescription>
         </SheetHeader>
         {budget && (
-          <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)} className="px-5">
+          <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)} className="flex-1 px-5">
             <TabsList>
               <TabsTrigger value="expense">Расход</TabsTrigger>
               <TabsTrigger value="income">Доход</TabsTrigger>
@@ -62,7 +62,7 @@ export function AddSheet({ open, onOpenChange }: { open: boolean; onOpenChange: 
               <TabsTrigger value="fee">Комиссия</TabsTrigger>
             </TabsList>
             {(['expense', 'income'] as const).map((k) => (
-              <TabsContent key={k} value={k}>
+              <TabsContent key={k} value={k} className="flex-col data-[state=active]:flex">
                 <TxForm
                   kind={k}
                   budget={budget}
@@ -73,10 +73,10 @@ export function AddSheet({ open, onOpenChange }: { open: boolean; onOpenChange: 
                 />
               </TabsContent>
             ))}
-            <TabsContent value="transfer">
+            <TabsContent value="transfer" className="flex-col data-[state=active]:flex">
               <TransferForm amount={amount} onAmountChange={setAmount} onSubmit={(p) => success(`Перевод ${money(p.amount, p.from.currency)}: ${p.from.name} → ${p.to.name}`, m.addTransfer(p))} />
             </TabsContent>
-            <TabsContent value="fee">
+            <TabsContent value="fee" className="flex-col data-[state=active]:flex">
               <FeeForm onSubmit={(p) => success(`Комиссия ${money(p.amount, p.account.currency)}`, m.addFee(p))} />
             </TabsContent>
           </Tabs>
@@ -117,7 +117,7 @@ function TransferForm({ amount, onAmountChange: setAmount, onSubmit }: {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form onSubmit={submit} className="flex flex-1 flex-col gap-4">
       <SumInput autoFocus value={amount} onChange={setAmount} currency={accounts.find((x) => x.name === from)?.currency ?? '₽'} />
       <div className="space-y-2"><Label>Откуда</Label><AccountSelect accounts={accounts} balances={balances} value={from} onChange={setFrom} /></div>
       <div className="space-y-2"><Label>Куда</Label><AccountSelect accounts={accounts} balances={balances} value={to} onChange={setTo} /></div>
@@ -175,7 +175,7 @@ function FeeForm({ onSubmit }: { onSubmit: (p: { account: Acc; amount: number; d
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form onSubmit={submit} className="flex flex-1 flex-col gap-4">
       <Tabs value={mode} onValueChange={(x) => setMode(x as 'fixed' | 'percent')}>
         <TabsList><TabsTrigger value="fixed">Сумма</TabsTrigger><TabsTrigger value="percent">Процент</TabsTrigger></TabsList>
       </Tabs>
