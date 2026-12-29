@@ -14,7 +14,7 @@ function waitText(n: number) {
 }
 
 export function SyncBanner() {
-  const { token, signIn } = useAuth()
+  const { token, error, busy, signIn } = useAuth()
   const { sheet } = useSpreadsheet()
   const { dataUpdatedAt } = useBudget()
   const qc = useQueryClient()
@@ -29,9 +29,10 @@ export function SyncBanner() {
   let action: { label: string; icon: typeof LogIn; run: () => void } | null = null
   const login = { label: 'Войти', icon: LogIn, run: signIn }
 
-  if (n && !online) text = `Нет сети · ${waitText(n)}`
+  if (online && !token && busy) text = busy === 'login' ? 'Выполняю вход…' : null
+  else if (n && !online) text = `Нет сети · ${waitText(n)}`
   else if (n && !token) {
-    text = `${waitText(n)} · нужен вход`
+    text = `${waitText(n)} · ${error ?? 'нужен вход'}`
     action = login
   } else if (failed && !sending) {
     text = `Не удалось отправить: ${failed.error}`
@@ -39,7 +40,7 @@ export function SyncBanner() {
   } else if (failed) text = `Отправляю в таблицу: ${n} ${plural(n)}…`
   else if (!online) text = `Нет сети${asOf}`
   else if (!token) {
-    text = `Вход истёк${asOf}`
+    text = error ?? `Вход истёк${asOf}`
     action = login
   }
   if (!text) return null

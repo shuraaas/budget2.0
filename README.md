@@ -59,9 +59,32 @@ npm run dev                  # http://localhost:5173
 
 Другие команды: `npm run build` — сборка в `dist/`, `npm test` — тесты расчётов.
 
-## 3. Продление входа (воркер)
+## 3. Продление входа
 
-Без воркера токен Google живёт около часа, потом нужно нажать «Войти». Воркер хранит у себя
+Токен Google живёт около часа. Продлевать его умеет только сервер, который знает Client secret.
+Есть два варианта, нужен один. Его адрес указывается в `VITE_AUTH_URL`.
+
+### Google Apps Script (открывается без VPN)
+
+Скрипт работает в вашем аккаунте Google. Refresh-токены он хранит в своих свойствах, браузер
+получает только случайный ключ к ним.
+
+1. https://script.google.com → **Новый проект**. Замените содержимое `Код.gs` на `apps-script/Code.gs`
+   и сохраните.
+2. Настройки проекта (шестерёнка) → **Свойства скрипта**: добавьте `GOOGLE_CLIENT_ID` и
+   `GOOGLE_CLIENT_SECRET`.
+3. В редакторе выберите функцию `check` → **Выполнить** и разрешите доступ. В журнале должно
+   появиться «Всё готово».
+4. **Начать развертывание → Новое развертывание → Веб-приложение**. Запуск от имени: **от моего
+   имени**, доступ: **все** (не «все, у кого есть аккаунт Google»).
+5. Впишите адрес вида `https://script.google.com/macros/s/…/exec` в `VITE_AUTH_URL`.
+
+Чтобы обновить код с тем же адресом: **Управление развертываниями → Изменить → Новая версия**.
+Новое развертывание получит другой адрес.
+
+### Cloudflare Worker
+
+`workers.dev` может не открываться без VPN. Воркер хранит у себя
 только Client secret и обменивает код входа на refresh-токен. Refresh-токен он шифрует своим
 ключом и отдаёт браузеру, сам ничего не хранит. Браузер хранит только зашифрованную строку.
 
@@ -99,7 +122,7 @@ Actions → Pages → Run workflow. Сайт открывается по адр�
 2. Settings → Pages → Source: **GitHub Actions**.
 3. Settings → Secrets and variables → Actions → вкладка Variables: заведите `VITE_GOOGLE_CLIENT_ID`,
    `VITE_GOOGLE_API_KEY`, `VITE_GOOGLE_APP_ID`, `VITE_AUTHOR` и `VITE_AUTH_URL` с теми же
-   значениями, что в `.env.local`. `VITE_AUTH_URL` — адрес задеплоенного воркера, не `localhost`.
+   значениями, что в `.env.local`. `VITE_AUTH_URL` — адрес скрипта или воркера, не `localhost`.
 4. Google Cloud Console:
    - OAuth-клиент → Authorized JavaScript origins: `https://<логин>.github.io` (без пути);
    - API key → Website restrictions: `https://<логин>.github.io/*`.
@@ -107,7 +130,7 @@ Actions → Pages → Run workflow. Сайт открывается по адр�
    Privacy policy `https://<логин>.github.io/<репозиторий>/privacy.html`, Authorized domains
    `<логин>.github.io`. Логотип не загружайте: с ним Google потребует проверку. Затем
    **Audience → Publish app**.
-6. Воркер: добавьте `https://<логин>.github.io` в `ALLOWED_ORIGINS` в `worker/wrangler.toml`
+6. Если используете воркер: добавьте `https://<логин>.github.io` в `ALLOWED_ORIGINS` в `worker/wrangler.toml`
    и выполните `npx wrangler deploy`.
 
 Путь сайта берётся из имени репозитория. Для репозитория `<логин>.github.io` сайт живёт в корне.
@@ -125,7 +148,9 @@ Actions → Pages → Run workflow. Сайт открывается по адр�
 - Выбранная таблица и скрытые счета хранятся в скрытой папке приложения на Google Диске
   (доступ `drive.appdata`): их не видно в Диске, таблица не меняется, на новом устройстве они
   подтянутся после входа.
-- С воркером вход продлевается сам. Без него токен живёт около часа, потом нужно нажать «Войти».
+- С сервером входа (раздел 3) вход продлевается сам. Без него токен живёт около часа, потом нужно нажать «Войти».
+- Если сервер входа недоступен, вход идёт напрямую через Google и держится около часа. Когда сервер
+  снова доступен, продление возвращается само.
 - Без сети приложение показывает последние данные, новые записи уходят в таблицу, когда появится связь.
 - Client ID, API key и номер проекта не секретные: API key ограничен адресами сайта и Picker API.
   Client secret и SEAL_KEY секретные: только в `worker/.dev.vars` (не коммитится) и в секретах Cloudflare.
@@ -138,12 +163,14 @@ Actions → Pages → Run workflow. Сайт открывается по адр�
 src/
   lib/budget.ts      модель данных и все расчёты (чистые функции, покрыты тестами)
   lib/sheets.ts      клиент Google Sheets API
-  lib/auth.tsx       вход через Google (Google Identity Services) и продление через воркер
+  lib/auth.tsx       вход через Google (Google Identity Services) и продление входа
+  lib/authServer.ts  запросы к серверу входа (скрипт Google или воркер)
   lib/settings.ts    настройки: выбранная таблица и скрытые счета, синхронизация с Drive
   lib/drive.ts       файл настроек в скрытой папке приложения на Google Диске
   lib/outbox.ts      очередь записей, сделанных без сети
   hooks/useBudget.ts загрузка данных и операции записи (TanStack Query)
   components/        экраны: Счета, История, Сводка, формы добавления
   components/ui/     компоненты shadcn/ui
+apps-script/         скрипт Google: обмен кода входа и продление токена
 worker/              Cloudflare Worker: обмен кода входа и продление токена
 ```

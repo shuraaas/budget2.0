@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AuthServerError, authPost, type AuthAction } from './authServer'
 import { config, isConfigured } from './config'
 import { NetworkError, setAuthHandlers } from './sheets'
 
@@ -9,8 +10,11 @@ const APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata'
 const SCOPES = `${FILE_SCOPE} ${APPDATA_SCOPE} openid email`
 const STORAGE_KEY = 'budget.auth'
 const RENEW_AHEAD = 4 * 60_000
+const SERVER_DOWN_KEY = 'budget.serverDown'
 
 interface Stored { token: string; exp: number; email?: string; scope?: string; sealed?: string }
+
+type Busy = 'renew' | 'login' | null
 
 interface AuthState {
   ready: boolean
@@ -18,6 +22,7 @@ interface AuthState {
   token: string | null
   email: string | null
   error: string | null
+  busy: Busy
   signIn: () => void
   signOut: () => void
 }
@@ -53,34 +58,47 @@ function publish(t: string | null) {
   tokenListeners.forEach((fn) => fn(t))
 }
 
+const canRenew = (s: Stored | null) => !!config.authUrl && !!s?.sealed
+let busyNow: Busy = canRenew(readStored()) && !currentToken ? 'renew' : null
+const busyListeners = new Set<(b: Busy) => void>()
+function setBusy(b: Busy) {
+  busyNow = b
+  busyListeners.forEach((fn) => fn(b))
+}
+
 function markExpired() {
   const s = readStored()
   if (s && s.exp > 0) writeStored({ ...s, exp: 0 })
   publish(null)
 }
 
-class WorkerError extends Error {
-  readonly status: number
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
+function readServerDown() {
+  try {
+    return localStorage.getItem(SERVER_DOWN_KEY) === '1'
+  } catch {
+    return false
   }
 }
 
-async function workerPost<T>(path: string, body: unknown): Promise<T> {
-  let res: Response
+let serverDown = readServerDown()
+
+function setServerDown(down: boolean) {
+  serverDown = down
   try {
-    res = await fetch(`${config.authUrl}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-      body: JSON.stringify(body),
-    })
-  } catch {
-    throw new NetworkError('Нет связи с сервером входа')
+    if (down) localStorage.setItem(SERVER_DOWN_KEY, '1')
+    else localStorage.removeItem(SERVER_DOWN_KEY)
+  } catch { /* приватный режим */ }
+}
+
+async function serverPost<T>(action: AuthAction, body: object): Promise<T> {
+  try {
+    const data = await authPost<T>(config.authUrl, action, body)
+    setServerDown(false)
+    return data
+  } catch (e) {
+    setServerDown(e instanceof NetworkError)
+    throw e
   }
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string; detail?: string }
-  if (!res.ok) throw new WorkerError(res.status, data.detail || data.error || `Ошибка ${res.status}`)
-  return data
 }
 
 let renewing: Promise<string | null> | null = null
@@ -92,13 +110,14 @@ function renew(): Promise<string | null> {
     return Promise.resolve(null)
   }
   renewing ??= (async () => {
+    if (busyNow !== 'login') setBusy('renew')
     try {
-      const r = await workerPost<{ accessToken: string; expiresIn: number }>('/refresh', { sealed: s.sealed })
+      const r = await serverPost<{ accessToken: string; expiresIn: number }>('refresh', { sealed: s.sealed })
       writeStored({ ...(readStored() ?? s), token: r.accessToken, exp: expiresAt(r.expiresIn) })
       publish(r.accessToken)
       return r.accessToken
     } catch (e) {
-      if (e instanceof WorkerError && e.status === 401) {
+      if (e instanceof AuthServerError && e.status === 401) {
         const latest = readStored()
         if (latest) writeStored({ ...latest, sealed: undefined, exp: 0 })
         publish(null)
@@ -106,9 +125,17 @@ function renew(): Promise<string | null> {
       return null
     } finally {
       renewing = null
+      if (busyNow === 'renew') setBusy(null)
     }
   })()
   return renewing
+}
+
+function restore() {
+  const s = readStored()
+  if (!config.authUrl || liveToken(s)) return
+  if (s?.sealed) void renew()
+  else void serverPost('refresh', {}).catch(() => {})
 }
 
 async function validToken(): Promise<string | null> {
@@ -131,6 +158,7 @@ function loadGis(): Promise<void> {
   })
 }
 
+const SERVER_ERROR = 'Сервер входа не отвечает. Нажмите «Войти» ещё раз: вход пройдёт без него и продержится час'
 const SCOPE_ERROR = 'Нужно разрешить доступ к файлам, которые вы выберете в приложении: без него оно не работает'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -140,11 +168,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState<string | null>(stored?.email ?? null)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusyState] = useState<Busy>(busyNow)
   const clientRef = useRef<{ start: () => void } | null>(null)
 
   useEffect(() => {
     tokenListeners.add(setToken)
-    return () => { tokenListeners.delete(setToken) }
+    busyListeners.add(setBusyState)
+    return () => {
+      tokenListeners.delete(setToken)
+      busyListeners.delete(setBusyState)
+    }
   }, [])
 
   useEffect(() => {
@@ -160,7 +193,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       publish(s.token)
       setSession(true)
     }
-    const viaWorker = () => {
+    const viaServer = () => {
       const client = google.accounts.oauth2.initCodeClient({
         client_id: config.clientId,
         scope: SCOPES,
@@ -175,9 +208,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setError(SCOPE_ERROR)
             return
           }
+          setBusy('login')
           try {
-            const r = await workerPost<{ accessToken: string; expiresIn: number; email: string | null; sealed: string | null }>(
-              '/exchange', { code: resp.code },
+            const r = await serverPost<{ accessToken: string; expiresIn: number; email: string | null; sealed: string | null }>(
+              'exchange', { code: resp.code },
             )
             const prev = readStored()
             if (!r.sealed) console.warn('Google не выдал refresh-токен: вход продлеваться не будет')
@@ -186,7 +220,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               email: r.email ?? prev?.email, sealed: r.sealed ?? prev?.sealed,
             })
           } catch (e) {
-            setError(`Вход не выполнен: ${(e as Error).message}`)
+            setError(e instanceof NetworkError ? SERVER_ERROR : `Вход не выполнен: ${(e as Error).message}`)
+          } finally {
+            setBusy(null)
           }
         },
         error_callback: (err) => {
@@ -215,7 +251,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             })
             mail = ((await r.json()) as { email?: string }).email
           } catch { /* не критично */ }
-          finish({ token: resp.access_token, exp: expiresAt(Number(resp.expires_in)), email: mail, scope: SCOPES })
+          const prev = readStored()
+          finish({
+            token: resp.access_token, exp: expiresAt(Number(resp.expires_in)), email: mail ?? prev?.email, scope: SCOPES,
+            sealed: !mail || mail === prev?.email ? prev?.sealed : undefined,
+          })
         },
         error_callback: (err) => {
           if (err.type !== 'popup_closed') setError(`Не удалось открыть окно входа (${err.type})`)
@@ -226,7 +266,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const start = () => loadGis()
       .then(() => {
         if (clientRef.current) return
-        clientRef.current = config.authUrl ? viaWorker() : direct()
+        const plain = direct()
+        const server = config.authUrl ? viaServer() : plain
+        clientRef.current = { start: () => (serverDown ? plain : server).start() }
         setReady(true)
       })
       .catch((e: Error) => {
@@ -255,9 +297,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [token, session])
 
   useEffect(() => {
-    const onOnline = () => { if (!currentToken && readStored()?.sealed) void renew() }
-    window.addEventListener('online', onOnline)
-    return () => window.removeEventListener('online', onOnline)
+    const onVisible = () => { if (document.visibilityState === 'visible') restore() }
+    if (!readStored()?.sealed) restore()
+    window.addEventListener('online', restore)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('online', restore)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [])
 
   const signIn = useCallback(() => {
@@ -271,7 +318,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(() => {
     const s = readStored()
-    if (s?.sealed && config.authUrl) void workerPost('/revoke', { sealed: s.sealed }).catch(() => {})
+    if (s?.sealed && config.authUrl) void serverPost('revoke', { sealed: s.sealed }).catch(() => {})
     else if (currentToken && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(currentToken, () => {})
     writeStored(null)
     publish(null)
@@ -279,7 +326,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setEmail(null)
   }, [setSession])
 
-  const value = useMemo(() => ({ ready, session, token, email, error, signIn, signOut }), [ready, session, token, email, error, signIn, signOut])
+  const value = useMemo(() => ({ ready, session, token, email, error, busy, signIn, signOut }), [ready, session, token, email, error, busy, signIn, signOut])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

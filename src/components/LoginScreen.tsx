@@ -2,15 +2,15 @@ import { useAuth } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
 
 export function LoginScreen() {
-  const { ready, error, signIn } = useAuth()
+  const { ready, error, busy, signIn } = useAuth()
   return (
     <div className="pt-safe flex min-h-dvh flex-col items-center justify-center gap-3 px-6 text-center">
       <div className="bg-primary text-primary-foreground mb-2 grid size-20 place-items-center rounded-3xl text-4xl font-bold">₽</div>
       <h1 className="text-3xl font-semibold tracking-tight">Бюджет</h1>
       <p className="text-muted-foreground mb-4 max-w-xs">Войдите через Google, чтобы открыть свою таблицу с бюджетом</p>
-      <Button size="lg" variant="outline" className="rounded-full" disabled={!ready} onClick={signIn}>
+      <Button size="lg" variant="outline" className="rounded-full" disabled={!ready || !!busy} onClick={signIn}>
         <GoogleIcon />
-        Войти через Google
+        {busy === 'login' ? 'Выполняю вход…' : 'Войти через Google'}
       </Button>
       {error && <p className="text-destructive mt-2 max-w-xs text-sm">{error}</p>}
     </div>
